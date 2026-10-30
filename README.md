@@ -1,0 +1,77 @@
+# Basira (بصيرة)
+
+**An AI that describes the world out loud** — a voice assistant with eyes for blind and visually impaired people.
+
+A phone streams live video to a server. The server keeps only the useful frames, reads text (OCR), detects objects, and stores everything in a multimedia database. The user asks a question by voice — *"What's in front of me?"*, *"What was written on the door I just passed?"* — and hears a short, honest answer spoken back.
+
+> ⚠️ Basira is a **helper, not a replacement** for a white cane or guide dog. It never says something is "safe", and it says *"I'm not sure"* when the evidence is weak.
+
+Multimedia Database and Image Processing — Fall 2026/2027.
+
+## How it works
+
+| Step | What happens |
+|---|---|
+| 1. Stream | The phone sends live video to the server (WebRTC via MediaMTX). |
+| 2. Remember | The server picks useful frames, enhances them, reads text, spots objects and saves everything in the database. |
+| 3. Ask | The user asks a question by voice. |
+| 4. Answer | The server finds the relevant frames, a vision-language model writes a short answer, and the phone speaks it aloud. |
+
+## Repository layout
+
+```
+basira/
+├── server/      # Python FastAPI backend: frame selection, OCR, objects, DB, speech-to-text, AI answers
+├── mobile/      # React Native (Expo dev build) app: camera streaming, voice input, spoken answers
+├── dashboard/   # React + Vite web dashboard: live stream, frame timeline, Q&A history
+├── infra/       # docker-compose: PostgreSQL + pgvector, MediaMTX
+└── docs/        # Architecture, test results, presentation
+```
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Backend | Python 3.12, FastAPI |
+| Streaming | MediaMTX (WebRTC / RTSP / HLS) |
+| Mobile | React Native (Expo), react-native-webrtc, expo-speech |
+| Image processing | OpenCV (sharpness, novelty, enhancement) |
+| OCR | EasyOCR (English, Arabic, French) |
+| Object detection | YOLO (ultralytics) |
+| Multimedia database | PostgreSQL + pgvector (CLIP embeddings) |
+| Speech-to-text | faster-whisper |
+| Answers | Vision-language model API |
+| Dashboard | React + Vite, WebSocket |
+
+## Ground rules
+
+- No face recognition.
+- Keep only what is needed; old frames are deleted automatically.
+- Test only with people who agree.
+
+## Git workflow
+
+- `main` — stable, deployed code only. No direct pushes.
+- `dev` — integration branch for the team.
+- `feature/<name>` — one branch per task, branched from `dev`, merged back to `dev` through a pull request reviewed by a teammate.
+- When `dev` is stable and deployed, it is merged into `main` and tagged (`v0.1`, `v1.0`, …).
+
+```bash
+git checkout dev
+git pull
+git checkout -b feature/my-task
+# ...work, commit...
+git push -u origin feature/my-task
+# open a pull request into dev
+```
+
+## Getting started
+
+Setup instructions will be added as each part is built.
+
+## Team
+
+| Member | Responsibilities |
+|---|---|
+| Ahmad Assaf | Image processing, multimedia database, AI assistant |
+| _Teammate_ | Mobile app & streaming, web dashboard |

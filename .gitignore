@@ -1,0 +1,52 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / React Native / Expo
+node_modules/
+dist/
+build/
+.expo/
+web-build/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+
+# Android / iOS native builds
+mobile/android/
+mobile/ios/
+*.apk
+*.aab
+*.keystore
+!debug.keystore
+
+# Model weights and runtime data (never commit frames or recordings)
+*.pt
+*.onnx
+models/
+data/
+frames/
+recordings/
+*.mp4
+*.wav
+
+# Database volumes
+infra/pgdata/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
