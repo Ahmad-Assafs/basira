@@ -1,0 +1,38 @@
+# Local infrastructure for Basira.
+# Run from the repo root:  docker compose -f infra/docker-compose.yml up -d
+name: basira
+
+services:
+  # Multimedia database: frames + OCR text + objects + time + CLIP embeddings
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    env_file: ../.env
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Streaming server: the phone publishes over WebRTC, the server reads over RTSP,
+  # the dashboard plays over WebRTC or HLS
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.3
+    restart: unless-stopped
+    env_file: ../.env
+    ports:
+      - "8554:8554"       # RTSP (server reads frames)
+      - "8888:8888"       # HLS (browser fallback)
+      - "8889:8889"       # WebRTC signaling: WHIP publish / WHEP play
+      - "8189:8189/udp"   # WebRTC media
+      - "9997:9997"       # Control API (stream status for the dashboard)
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
+
+volumes:
+  pgdata:
