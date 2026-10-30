@@ -1,0 +1,43 @@
+import cv2
+import numpy as np
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.stream.reader import StreamReader
+from tests.fakes import FakeCapture, FakeCaptureFactory, wait_until
+
+
+def client_with(*captures: FakeCapture) -> tuple[TestClient, StreamReader]:
+    reader = StreamReader("rtsp://test/live", capture_factory=FakeCaptureFactory(*captures), reconnect_delay=0.01)
+    return TestClient(create_app(reader)), reader
+
+
+def test_health():
+    client, _ = client_with()
+    with client:
+        assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_status_while_disconnected():
+    client, _ = client_with(FakeCapture(0, opened=False))
+    with client:
+        body = client.get("/stream/status").json()
+        assert body["connected"] is False
+        assert body["url"] == "rtsp://test/live"
+
+
+def test_snapshot_404_before_first_frame():
+    client, _ = client_with(FakeCapture(0, opened=False))
+    with client:
+        assert client.get("/stream/snapshot.jpg").status_code == 404
+
+
+def test_snapshot_returns_jpeg_of_latest_frame():
+    client, reader = client_with(FakeCapture(1000, width=320, height=240))
+    with client:
+        assert wait_until(lambda: reader.latest() is not None)
+        response = client.get("/stream/snapshot.jpg")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+        image = cv2.imdecode(np.frombuffer(response.content, np.uint8), cv2.IMREAD_COLOR)
+        assert image.shape == (240, 320, 3)

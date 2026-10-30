@@ -1,0 +1,20 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Server settings, read from environment variables or the repo-root .env file."""
+
+    model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
+
+    rtsp_url: str = "rtsp://localhost:8554/live"
+    # Seconds to wait before reconnecting after the stream drops
+    stream_reconnect_delay: float = 2.0
+    # Origins allowed to call the API from a browser (the dashboard dev server)
+    cors_origins: list[str] = ["http://localhost:5173"]
+
+
+settings = Settings()
