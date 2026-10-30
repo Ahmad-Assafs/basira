@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     rtsp_url: str = "rtsp://localhost:8554/live"
     # Seconds to wait before reconnecting after the stream drops
     stream_reconnect_delay: float = 2.0
+    # How many frames per second are checked for keeping (the stream itself runs at ~30)
+    frame_sample_fps: float = 5.0
+    # Kept frames held in memory until the database is added
+    frame_buffer_size: int = 300
     # Origins allowed to call the API from a browser (the dashboard dev server)
     cors_origins: list[str] = ["http://localhost:5173"]
 
