@@ -90,6 +90,18 @@ docker compose -f infra/docker-compose.yml up -d
 
 See [infra/README.md](infra/README.md) for ports and how to test the stream without a phone.
 
+### 3. Backend server
+
+```bash
+cd server
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+Check http://localhost:8000/stream/status. See [server/README.md](server/README.md) for details.
+
 More setup steps will be added as each part is built.
 
 ## Team
