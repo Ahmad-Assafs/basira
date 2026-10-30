@@ -1,0 +1,44 @@
+# MediaMTX configuration for local development.
+# Full reference: https://github.com/bluenviron/mediamtx/blob/main/mediamtx.yml
+
+logLevel: info
+
+# Development only: anyone on the local network may publish, read and query the API.
+authInternalUsers:
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: api
+      - action: metrics
+
+api: yes
+apiAddress: :9997
+
+rtsp: yes
+rtspAddress: :8554
+# TCP only, so no extra UDP port ranges are needed through Docker
+rtspTransports: [tcp]
+
+hls: yes
+hlsAddress: :8888
+
+webrtc: yes
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+# The laptop's LAN IP must be advertised so the phone can reach the container.
+# Set it with MTX_WEBRTCADDITIONALHOSTS in .env.
+webrtcAdditionalHosts: []
+
+rtmp: no
+srt: no
+moq: no
+
+paths:
+  # The phone publishes to /live
+  live:
+    source: publisher
+  all_others:

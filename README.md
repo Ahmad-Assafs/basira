@@ -67,7 +67,30 @@ git push -u origin feature/my-task
 
 ## Getting started
 
-Setup instructions will be added as each part is built.
+### Prerequisites
+
+- Git, Python 3.12, Node.js 20+
+- Docker Desktop (WSL 2 engine on Windows)
+- FFmpeg
+- Android Studio + an Android phone on the same Wi-Fi as the laptop
+
+### 1. Configuration
+
+```bash
+cp .env.example .env
+```
+
+Set `MTX_WEBRTCADDITIONALHOSTS` to your laptop's Wi-Fi IP. Never commit `.env`.
+
+### 2. Infrastructure (database + streaming server)
+
+```bash
+docker compose -f infra/docker-compose.yml up -d
+```
+
+See [infra/README.md](infra/README.md) for ports and how to test the stream without a phone.
+
+More setup steps will be added as each part is built.
 
 ## Team
 
