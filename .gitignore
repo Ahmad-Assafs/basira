@@ -31,13 +31,12 @@ mobile/ios/
 *.keystore
 !debug.keystore
 
-# Model weights and runtime data (never commit frames or recordings)
+# Model weights and runtime data (never commit frames or recordings).
+# Anchored to these folders so code folders like app/frames or app/models are not ignored.
 *.pt
 *.onnx
-models/
-data/
-frames/
-recordings/
+/server/weights/
+/server/storage/
 *.mp4
 *.wav
 
