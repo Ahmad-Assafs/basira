@@ -7,10 +7,12 @@ import numpy as np
 class FakeCapture:
     """Stands in for cv2.VideoCapture: yields `frames` frames, then reports the stream ended."""
 
-    def __init__(self, frames: int, opened: bool = True, width: int = 64, height: int = 48) -> None:
+    def __init__(
+        self, frames: int, opened: bool = True, width: int = 64, height: int = 48, image: np.ndarray | None = None
+    ) -> None:
         self._remaining = frames
         self._opened = opened
-        self._shape = (height, width, 3)
+        self._image = image if image is not None else np.full((height, width, 3), 128, dtype=np.uint8)
         self.released = False
 
     def isOpened(self) -> bool:
@@ -21,7 +23,7 @@ class FakeCapture:
             return False, None
         self._remaining -= 1
         time.sleep(0.005)
-        return True, np.full(self._shape, 128, dtype=np.uint8)
+        return True, self._image.copy()
 
     def release(self) -> None:
         self.released = True

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 from app.stream.reader import StreamReader
 from tests.fakes import FakeCapture, FakeCaptureFactory, wait_until
+from tests.images import scene
 
 
 def client_with(*captures: FakeCapture) -> tuple[TestClient, StreamReader]:
@@ -41,3 +42,25 @@ def test_snapshot_returns_jpeg_of_latest_frame():
         assert response.headers["content-type"] == "image/jpeg"
         image = cv2.imdecode(np.frombuffer(response.content, np.uint8), cv2.IMREAD_COLOR)
         assert image.shape == (240, 320, 3)
+
+
+def test_frames_empty_before_stream():
+    client, _ = client_with(FakeCapture(0, opened=False))
+    with client:
+        assert client.get("/frames").json() == []
+        assert client.get("/frames/stats").json()["evaluated"] == 0
+        assert client.get("/frames/1.jpg").status_code == 404
+
+
+def test_frames_lists_kept_frame_with_image():
+    client, _ = client_with(FakeCapture(100_000, image=scene()))
+    with client:
+        assert wait_until(lambda: client.get("/frames").json() != [], timeout=3)
+        frame = client.get("/frames").json()[0]
+        assert frame["reason"] == "kept_new"
+        assert frame["metrics"]["sharpness"] > 60
+        image = client.get(frame["image_url"])
+        assert image.status_code == 200
+        assert image.headers["content-type"] == "image/jpeg"
+        stats = client.get("/frames/stats").json()
+        assert stats["kept"] >= 1
