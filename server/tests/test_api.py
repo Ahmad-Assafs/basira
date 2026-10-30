@@ -2,15 +2,24 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
+from app.frames.pipeline import FrameStore
 from app.main import create_app
 from app.stream.reader import StreamReader
-from tests.fakes import FakeCapture, FakeCaptureFactory, wait_until
+from app.vision.analyzer import FrameAnalyzer
+from app.vision.results import DetectedObject, TextItem
+from tests.fakes import FakeCapture, FakeCaptureFactory, FakeDetector, FakeTextReader, wait_until
 from tests.images import scene
 
 
 def client_with(*captures: FakeCapture) -> tuple[TestClient, StreamReader]:
     reader = StreamReader("rtsp://test/live", capture_factory=FakeCaptureFactory(*captures), reconnect_delay=0.01)
-    return TestClient(create_app(reader)), reader
+    store = FrameStore(50)
+    analyzer = FrameAnalyzer(
+        store,
+        FakeTextReader([TextItem("EXIT", 0.9, (10, 10, 100, 40), "en")]),
+        FakeDetector([DetectedObject("door", 0.8, (200, 50, 400, 700), "center", 0.2)]),
+    )
+    return TestClient(create_app(reader, analyzer=analyzer, store=store)), reader
 
 
 def test_health():
@@ -64,3 +73,20 @@ def test_frames_lists_kept_frame_with_image():
         assert image.headers["content-type"] == "image/jpeg"
         stats = client.get("/frames/stats").json()
         assert stats["kept"] >= 1
+
+
+def test_kept_frames_get_text_and_objects():
+    client, _ = client_with(FakeCapture(100_000, image=scene()))
+    with client:
+        def analyzed():
+            frames = client.get("/frames").json()
+            return frames and frames[-1]["analysis"] is not None
+
+        assert wait_until(analyzed, timeout=3)
+        frame = client.get("/frames").json()[-1]
+        assert frame["analysis"]["texts"][0]["text"] == "EXIT"
+        assert frame["analysis"]["objects"][0]["label"] == "door"
+        annotated = client.get(frame["annotated_url"])
+        assert annotated.status_code == 200
+        assert annotated.headers["content-type"] == "image/jpeg"
+        assert client.get("/frames/stats").json()["analysis"]["analyzed"] >= 1

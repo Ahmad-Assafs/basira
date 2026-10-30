@@ -16,6 +16,11 @@ from typing import Protocol
 
 # Must be set before OpenCV opens the stream: RTSP over TCP, matching the MediaMTX config
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
+# Hide FFmpeg/OpenCV decoder warnings (e.g. a damaged block after packet loss, which the
+# decoder conceals by itself). Connection problems are still logged by this module.
+# Set both to their defaults in .env when debugging the stream.
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
@@ -137,7 +142,10 @@ class StreamReader:
             cap = self._capture_factory(self.url)
             try:
                 if not cap.isOpened():
-                    self._set_disconnected("cannot open stream (is the phone publishing?)")
+                    self._set_disconnected(
+                        "cannot open stream: nothing is publishing, or the video is not H.264/VP8 "
+                        "(see http://localhost:9997/v3/paths/list)"
+                    )
                     continue
                 log.info("Connected to %s", self.url)
                 with self._lock:

@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -16,6 +17,7 @@ from app.frames.enhance import EnhanceConfig, correct_lighting, needs_lighting_f
 from app.frames.quality import FrameMetrics, measure
 from app.frames.selector import Decision, FrameSelector, Reason
 from app.stream.reader import StreamReader
+from app.vision.results import FrameAnalysis
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ class KeptFrame:
     metrics: FrameMetrics  # Measured after lighting correction
     reason: Reason
     enhancements: tuple[str, ...]
+    analysis: FrameAnalysis | None = None  # OCR text and objects, filled in by the analyzer
 
 
 class FrameStore:
@@ -53,6 +56,14 @@ class FrameStore:
     def get(self, frame_id: int) -> KeptFrame | None:
         with self._lock:
             return next((f for f in self._frames if f.id == frame_id), None)
+
+    def set_analysis(self, frame_id: int, analysis: FrameAnalysis) -> None:
+        """Attaches OCR/object results. Does nothing if the frame has already left the buffer."""
+        with self._lock:
+            for i, frame in enumerate(self._frames):
+                if frame.id == frame_id:
+                    self._frames[i] = replace(frame, analysis=analysis)
+                    return
 
     def __len__(self) -> int:
         with self._lock:
@@ -90,9 +101,11 @@ class FrameProcessor:
         selector: FrameSelector | None = None,
         enhance_config: EnhanceConfig | None = None,
         sample_fps: float = 5.0,
+        on_kept: Callable[[KeptFrame], None] | None = None,
     ) -> None:
         self._reader = reader
         self.store = store
+        self._on_kept = on_kept
         self._selector = selector or FrameSelector()
         self._enhance_config = enhance_config or EnhanceConfig()
         self.sample_fps = sample_fps
@@ -147,6 +160,8 @@ class FrameProcessor:
             self._total_ms += elapsed_ms
             if kept and steps:
                 self._enhanced += 1
+        if kept and self._on_kept:
+            self._on_kept(kept)
         return kept
 
     def _run(self) -> None:
