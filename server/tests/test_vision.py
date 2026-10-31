@@ -9,7 +9,7 @@ from app.stream.reader import Frame
 from app.vision.analyzer import FrameAnalyzer, analyze
 from app.vision.annotate import annotate
 from app.vision.objects import horizontal_position
-from app.vision.ocr import detect_language, quad_to_box
+from app.vision.ocr import best_readings, detect_language, quad_to_box, recognizer_groups
 from app.vision.results import DetectedObject, FrameAnalysis, TextItem
 from tests.fakes import FakeDetector, FakeTextReader, wait_until
 from tests.images import scene
@@ -27,6 +27,22 @@ def test_detect_language():
 
 def test_quad_to_box():
     assert quad_to_box([[10, 20], [110, 18], [112, 60], [9, 62]]) == (9, 18, 112, 62)
+
+
+def test_recognizer_groups():
+    assert recognizer_groups(["ar", "en"]) == [["ar", "en"], ["en"]]
+    assert recognizer_groups(["en"]) == [["en"]]
+    assert recognizer_groups(["ar"]) == [["ar"]]
+
+
+def test_best_readings_keeps_most_confident_per_box():
+    box1 = [[0, 0], [10, 0], [10, 5], [0, 5]]
+    box2 = [[0, 20], [10, 20], [10, 25], [0, 25]]
+    # Arabic model misreads English; English model garbles Arabic with low confidence
+    arabic_model = [(box1, "RICYCIF", 0.89), (box2, "مخرج", 0.99)]
+    english_model = [(box1, "BICYCLE", 0.97), (box2, "83L", 0.06)]
+    assert [r[1] for r in best_readings([arabic_model, english_model])] == ["BICYCLE", "مخرج"]
+    assert best_readings([arabic_model]) == arabic_model
 
 
 def test_horizontal_position():

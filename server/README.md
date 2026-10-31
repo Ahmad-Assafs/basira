@@ -12,11 +12,29 @@ python -m venv .venv
 ```bash
 .venv\Scripts\activate
 ```
+
+Install PyTorch **before** the other requirements. Pick one:
+
+- **NVIDIA GPU** (much faster OCR). Install torch and torchvision with matching CUDA builds from the PyTorch index. The torch wheel is ~2 GB; if pip is slow, download it in a browser from https://download.pytorch.org/whl/cu130/torch/ and `pip install` the file.
+  ```bash
+  pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+  ```
+- **No GPU**: CPU-only build (~200 MB). Works the same, OCR is slower.
+  ```bash
+  pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+  ```
+
+Then:
+
 ```bash
 pip install -r requirements-dev.txt
 ```
 
+Check that the GPU is used: `python -c "import torch; print(torch.cuda.is_available())"` should print `True`.
+
 On macOS/Linux, activate with `source .venv/bin/activate`. Settings are read from the repo-root `.env` (see `.env.example`).
+
+The models download into `server/weights/` (git-ignored) the first time the server starts: YOLO11n (5 MB), EasyOCR's text detector (79 MB), its Arabic recogniser (205 MB) and its English recogniser (15 MB). To skip OCR and object detection entirely, set `VISION_ENABLED=false`.
 
 ## Run
 
@@ -35,9 +53,10 @@ Interactive API docs: http://localhost:8000/docs
 | GET | `/health` | `{"status": "ok"}` |
 | GET | `/stream/status` | Connection state, fps, frames received, frame size, reconnect count, last error |
 | GET | `/stream/snapshot.jpg` | Most recent frame as a JPEG (404 until the first frame arrives) |
-| GET | `/frames?limit=50` | Kept frames, newest first: time, why it was kept, enhancements applied, quality metrics |
-| GET | `/frames/stats` | Frames evaluated, kept, enhanced, and rejected by reason; average processing time |
+| GET | `/frames?limit=50` | Kept frames, newest first: time, why it was kept, enhancements applied, quality metrics, and text and objects found (`analysis`, `null` until analyzed) |
+| GET | `/frames/stats` | Frames evaluated, kept, enhanced, and rejected by reason; average processing time; analysis status (models ready, device, frames analyzed and dropped, average OCR and detection time) |
 | GET | `/frames/{id}.jpg` | A kept (enhanced) frame |
+| GET | `/frames/{id}/annotated.jpg` | The frame with object boxes (green) and text boxes (blue); 409 until analyzed |
 
 ## How the stream reader works
 
@@ -67,10 +86,24 @@ For each sampled frame (`pipeline.process_frame`):
 
 Kept frames are held in a ring buffer of `FRAME_BUFFER_SIZE` frames (default 300) until the database is added. Thresholds are in `SelectionConfig` and `EnhanceConfig` and will be tuned with real phone video.
 
+## How OCR and object detection work
+
+Every kept frame is handed to `app/vision/analyzer.py`, which runs in its own thread so slow models never hold up frame selection.
+
+- **OCR** (`ocr.py`): EasyOCR reads Arabic and English (`OCR_LANGUAGES`). Text is located once, then two recognizers read every box: the Arabic model (which also knows Latin letters, but misreads them, e.g. "BICYCLE" → "RICYCIF") and a dedicated English model. The more confident reading wins; the English model's guesses on Arabic score low, so Arabic signs stay Arabic. Each text gets a box, a confidence and a language (`ar` if it contains Arabic letters, otherwise `en`). Text under `OCR_MIN_CONFIDENCE` (0.3) or shorter than 2 characters is dropped.
+- **Objects** (`objects.py`): YOLO11n finds the 80 COCO object types (person, chair, car, bottle…). Each object gets a box, a confidence, its size as a fraction of the frame, and whether it is on the **left, center or right**, so answers can say where things are.
+- Models load once in the background when the server starts; `/frames/stats` shows `ready` and `model_load_seconds`, or `error` if loading failed.
+- If frames are kept faster than they can be analyzed, the oldest waiting frame is skipped (`dropped`), so analysis stays close to live.
+- `VISION_DEVICE=auto` uses the NVIDIA GPU when PyTorch sees one, otherwise the CPU.
+
+On an RTX 4050 Laptop: OCR ~270 ms and object detection ~13 ms per 1280×720 frame (the first frame after start is slower). On printed test signs (EXIT, مخرج, Room 204, غرفة 204, صيدلية, Pharmacy, BICYCLE) all 9 were read correctly. Faint handwriting (pencil on lined paper) is not found; use a thick marker.
+
+No face recognition: YOLO only reports "person", never who it is.
+
 ## Tests
 
 ```bash
 pytest
 ```
 
-The tests use a fake camera (`tests/fakes.py`), so they don't need Docker or a stream.
+The tests use a fake camera and fake OCR and object models (`tests/fakes.py`), so they don't need Docker, a stream, PyTorch or a GPU.
