@@ -44,6 +44,14 @@ docker compose -f infra/docker-compose.yml up -d --force-recreate mediamtx
 
 If the phone can't connect, allow ports 8889 (TCP) and 8189 (UDP) through Windows Firewall on private networks.
 
+## Video codec: publish H.264
+
+The backend reads the stream with OpenCV, which decodes **H.264** (and VP8) but not AV1. Browsers sometimes pick AV1 by default for WebRTC. If the server logs `cannot open stream` while http://localhost:9997/v3/paths/list shows the stream as ready, check the `tracks` there and publish H.264 instead. The phone app must publish H.264 too; every phone can encode it in hardware.
+
+## Test with the laptop webcam
+
+Open http://localhost:8889/live/publish in Chrome, set **Video codec** to **H264**, untick the microphone, and click **Publish**.
+
 ## Test the stream without a phone
 
 Publish a test pattern with FFmpeg, then open `http://localhost:8889/live` in a browser:

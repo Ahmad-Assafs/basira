@@ -46,6 +46,32 @@ class FakeCaptureFactory:
             return cap
 
 
+class FakeTextReader:
+    def __init__(self, items=(), fail_on_load: bool = False) -> None:
+        self.items = list(items)
+        self.fail_on_load = fail_on_load
+        self.calls = 0
+
+    def load(self) -> None:
+        if self.fail_on_load:
+            raise RuntimeError("no model")
+
+    def read(self, image):
+        self.calls += 1
+        return list(self.items)
+
+
+class FakeDetector:
+    def __init__(self, objects=()) -> None:
+        self.objects = list(objects)
+
+    def load(self) -> None:
+        pass
+
+    def detect(self, image):
+        return list(self.objects)
+
+
 def wait_until(condition, timeout: float = 2.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
