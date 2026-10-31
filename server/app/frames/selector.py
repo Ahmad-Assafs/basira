@@ -19,7 +19,8 @@ class Reason(StrEnum):
 class SelectionConfig:
     min_brightness: float = 20.0  # Darker than this can't be recovered by enhancement
     min_sharpness: float = 60.0
-    min_edge_density: float = 0.01
+    # Covered lens or blank wall: ~0. Real rooms: ~0.09. A short sign on a plain wall: ~0.008
+    min_edge_density: float = 0.005
     min_hash_distance: int = 10  # Bits (of 64) that must differ from the last kept frame
     max_keep_interval: float = 10.0  # Seconds: keep a frame at least this often, even if the scene is unchanged
 

@@ -1,5 +1,7 @@
 import os
 
 # app.main builds a module-level app on import; keep it from loading the real
-# OCR/YOLO models. Tests pass their own fake analyzer to create_app().
+# OCR/YOLO models or connecting to the real database. Tests pass their own
+# fake analyzer and store to create_app(); database tests use basira_test.
 os.environ.setdefault("VISION_ENABLED", "false")
+os.environ["DATABASE_URL"] = ""

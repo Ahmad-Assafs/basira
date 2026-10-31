@@ -2,7 +2,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from app.frames.pipeline import FrameProcessor, FrameStore
+from app.db.memory import MemoryFrameStore
+from app.frames.pipeline import FrameProcessor
 from app.frames.quality import measure
 from app.frames.selector import Reason
 from app.stream.reader import Frame
@@ -58,12 +59,12 @@ def test_analyze_combines_text_and_objects():
     assert result.ocr_ms >= 0 and result.detect_ms >= 0
 
 
-def add_frame(store: FrameStore, t: float = 0.0):
+def add_frame(store: MemoryFrameStore, t: float = 0.0):
     return store.add(t, scene(), measure(scene()), Reason.KEPT_NEW, [])
 
 
 def test_store_attaches_analysis():
-    store = FrameStore(5)
+    store = MemoryFrameStore(5)
     frame = add_frame(store)
     analysis = FrameAnalysis((EXIT,), (), 1.0, 1.0)
     store.set_analysis(frame.id, analysis)
@@ -72,7 +73,7 @@ def test_store_attaches_analysis():
 
 
 def test_analyzer_fills_in_kept_frames():
-    store = FrameStore(5)
+    store = MemoryFrameStore(5)
     analyzer = FrameAnalyzer(store, FakeTextReader([EXIT, EXIT_AR]), FakeDetector([PERSON]))
     analyzer.start()
     try:
@@ -89,7 +90,7 @@ def test_analyzer_fills_in_kept_frames():
 
 
 def test_analyzer_drops_oldest_when_behind():
-    store = FrameStore(10)
+    store = MemoryFrameStore(10)
     analyzer = FrameAnalyzer(store, FakeTextReader(), FakeDetector(), queue_size=2)  # not started
     for t in range(5):
         analyzer.submit(add_frame(store, t))
@@ -99,7 +100,7 @@ def test_analyzer_drops_oldest_when_behind():
 
 
 def test_analyzer_reports_model_loading_error():
-    analyzer = FrameAnalyzer(FrameStore(5), FakeTextReader(fail_on_load=True), FakeDetector())
+    analyzer = FrameAnalyzer(MemoryFrameStore(5), FakeTextReader(fail_on_load=True), FakeDetector())
     analyzer.start()
     try:
         assert wait_until(lambda: analyzer.stats()["error"] is not None)
@@ -112,7 +113,7 @@ def test_processor_hands_kept_frames_to_callback():
     received = []
     reader = SimpleNamespace(frame=Frame(scene(1), 0.0, 0))
     reader.latest = lambda: reader.frame
-    processor = FrameProcessor(reader, FrameStore(5), on_kept=received.append)
+    processor = FrameProcessor(reader, MemoryFrameStore(5), on_kept=received.append)
     processor.step()
     assert [f.id for f in received] == [1]
 

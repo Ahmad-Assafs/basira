@@ -38,7 +38,7 @@ The models download into `server/weights/` (git-ignored) the first time the serv
 
 ## Run
 
-Start the infrastructure first (`docker compose -f infra/docker-compose.yml up -d` from the repo root), then:
+Start the infrastructure first (`docker compose -f infra/docker-compose.yml up -d` from the repo root); the server stops with a clear error if it can't reach the database. Then:
 
 ```bash
 uvicorn app.main:app --reload --port 8000
@@ -53,10 +53,13 @@ Interactive API docs: http://localhost:8000/docs
 | GET | `/health` | `{"status": "ok"}` |
 | GET | `/stream/status` | Connection state, fps, frames received, frame size, reconnect count, last error |
 | GET | `/stream/snapshot.jpg` | Most recent frame as a JPEG (404 until the first frame arrives) |
-| GET | `/frames?limit=50` | Kept frames, newest first: time, why it was kept, enhancements applied, quality metrics, and text and objects found (`analysis`, `null` until analyzed) |
-| GET | `/frames/stats` | Frames evaluated, kept, enhanced, and rejected by reason; average processing time; analysis status (models ready, device, frames analyzed and dropped, average OCR and detection time) |
-| GET | `/frames/{id}.jpg` | A kept (enhanced) frame |
+| GET | `/frames` | Stored frames, newest first: time, why it was kept, enhancements, quality metrics, and text and objects found (`analysis`, `null` until analyzed). Filters, combined with AND: `limit` (default 50), `minutes` (last N minutes), `start` / `end` (e.g. `2026-10-31T14:05`, local time), `text` (OCR text, Arabic or English, tolerates OCR typos), `object` (e.g. `person`) |
+| GET | `/frames/{id}` | One stored frame |
+| GET | `/frames/stats` | Frames evaluated, kept, enhanced, rejected by reason, stored; average processing time; analysis status (models ready, device, frames analyzed and dropped, average OCR and detection time); old-frame deletion (`retention`) |
+| GET | `/frames/{id}.jpg` | A stored (enhanced) frame |
 | GET | `/frames/{id}/annotated.jpg` | The frame with object boxes (green) and text boxes (blue); 409 until analyzed |
+
+Examples: `/frames?text=exit`, `/frames?object=person&minutes=5`, `/frames?start=2026-10-31T14:00&end=2026-10-31T14:10`.
 
 ## How the stream reader works
 
@@ -81,10 +84,10 @@ For each sampled frame (`pipeline.process_frame`):
    - *dHash*: a 64-bit perceptual hash; similar-looking frames differ in only a few bits
 2. **Too dark?** Brightness under 20 can't be recovered, so the frame is rejected.
 3. **Fix lighting** (`enhance.py`): dark frames get gamma brightening, and dark or flat frames get CLAHE (local contrast on the lightness channel only, so colours stay natural). The frame is measured again, because a dark frame always looks blurry until it's brightened. The hash is kept from the original, since CLAHE would make the same scene hash differently every frame.
-4. **Select** (`selector.py`): reject if *blurry* (sharpness < 60) or *uninformative* (edge density < 1%). Otherwise keep it if the hash differs from the last kept frame by 10+ bits (*kept_new*), or if nothing has been kept for 10 s (*kept_refresh*, so a static scene stays up to date). Anything else is a *duplicate*.
+4. **Select** (`selector.py`): reject if *blurry* (sharpness < 60) or *uninformative* (edge density < 0.5%; a covered lens is ~0, a room ~9%, a short sign on a plain wall ~0.8%). Otherwise keep it if the hash differs from the last kept frame by 10+ bits (*kept_new*), or if nothing has been kept for 10 s (*kept_refresh*, so a static scene stays up to date). Anything else is a *duplicate*.
 5. **Sharpen** kept frames that are a little soft (sharpness < 250) with an unsharp mask.
 
-Kept frames are held in a ring buffer of `FRAME_BUFFER_SIZE` frames (default 300) until the database is added. Thresholds are in `SelectionConfig` and `EnhanceConfig` and will be tuned with real phone video.
+Kept frames are saved to the database (see below). Thresholds are in `SelectionConfig` and `EnhanceConfig` and will be tuned with real phone video.
 
 ## How OCR and object detection work
 
@@ -100,10 +103,32 @@ On an RTX 4050 Laptop: OCR ~270 ms and object detection ~13 ms per 1280×720 fra
 
 No face recognition: YOLO only reports "person", never who it is.
 
+## How frames are stored
+
+`app/db/` is the multimedia database. Each kept frame is stored the moment it is kept; its text and objects are added when analysis finishes.
+
+- **PostgreSQL** (`schema.sql`, created automatically when the server starts):
+  - `frames`: capture time, why it was kept, enhancements, quality metrics, image path, analysis timings
+  - `frame_texts`: each piece of OCR text with its confidence, language and box
+  - `frame_objects`: each detected object with its confidence, position (left/center/right), size and box
+- **Images** are JPEG files on disk, one folder per day: `server/storage/frames/2026-10-31/00000042.jpg` (git-ignored). The database stores only the path, which keeps it small and fast.
+- **Search** (`postgres.py`): by time range (indexed on capture time), by object label, and by text. Text search finds OCR text that *contains* the query (case-insensitive) **or** is close to it, using trigram similarity from `pg_trgm` (≥ 0.5). That catches OCR typos: searching "standard" finds a sign misread as "STANOARD". It works the same for Arabic. A trigram index keeps it fast.
+- **Old frames are deleted** (`retention.py`): every `RETENTION_CHECK_SECONDS` (60), frames older than `FRAME_RETENTION_MINUTES` (30) are deleted with their text, objects and image files. This is the "delete old frames" ground rule. Set it to 0 to keep everything.
+
+Without `DATABASE_URL`, frames are kept in memory only (`memory.py`, last `FRAME_BUFFER_SIZE` frames) and are lost on restart. Tests use this.
+
+To look inside the database:
+
+```bash
+docker exec -it basira-db-1 psql -U basira -d basira
+```
+
+Then for example `SELECT label, count(*) FROM frame_objects GROUP BY label;`.
+
 ## Tests
 
 ```bash
 pytest
 ```
 
-The tests use a fake camera and fake OCR and object models (`tests/fakes.py`), so they don't need Docker, a stream, PyTorch or a GPU.
+The tests use a fake camera and fake OCR and object models (`tests/fakes.py`), so they don't need a stream, PyTorch or a GPU. The database tests (`test_postgres.py`) run against a separate `basira_test` database, created automatically, and are skipped when Docker isn't running.

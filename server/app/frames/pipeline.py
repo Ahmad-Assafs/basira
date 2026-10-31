@@ -1,73 +1,25 @@
 """Samples the live stream, keeps the useful frames and enhances them.
 
-Kept frames go into an in-memory ring buffer for now; Phase 4 stores them in
-the database together with OCR text and detected objects.
+Kept frames are saved to the frame store (the database, or memory in tests),
+then OCR text and detected objects are added by the analyzer.
 """
 
 import logging
 import threading
 import time
-from collections import Counter, deque
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import numpy as np
 
+from app.db.records import FrameRepository, KeptFrame
 from app.frames.enhance import EnhanceConfig, correct_lighting, needs_lighting_fix, sharpen_if_soft
 from app.frames.quality import FrameMetrics, measure
 from app.frames.selector import Decision, FrameSelector, Reason
 from app.stream.reader import StreamReader
-from app.vision.results import FrameAnalysis
 
 log = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class KeptFrame:
-    id: int
-    timestamp: float  # When the frame was received from the stream
-    image: np.ndarray  # Enhanced image, ready for OCR and object detection
-    metrics: FrameMetrics  # Measured after lighting correction
-    reason: Reason
-    enhancements: tuple[str, ...]
-    analysis: FrameAnalysis | None = None  # OCR text and objects, filled in by the analyzer
-
-
-class FrameStore:
-    """Thread-safe ring buffer of the most recent kept frames."""
-
-    def __init__(self, capacity: int) -> None:
-        self._frames: deque[KeptFrame] = deque(maxlen=capacity)
-        self._lock = threading.Lock()
-        self._next_id = 1
-
-    def add(self, timestamp: float, image: np.ndarray, metrics: FrameMetrics, reason: Reason, enhancements: list[str]) -> KeptFrame:
-        with self._lock:
-            frame = KeptFrame(self._next_id, timestamp, image, metrics, reason, tuple(enhancements))
-            self._next_id += 1
-            self._frames.append(frame)
-            return frame
-
-    def recent(self, limit: int) -> list[KeptFrame]:
-        """Newest first."""
-        with self._lock:
-            return list(reversed(self._frames))[:limit]
-
-    def get(self, frame_id: int) -> KeptFrame | None:
-        with self._lock:
-            return next((f for f in self._frames if f.id == frame_id), None)
-
-    def set_analysis(self, frame_id: int, analysis: FrameAnalysis) -> None:
-        """Attaches OCR/object results. Does nothing if the frame has already left the buffer."""
-        with self._lock:
-            for i, frame in enumerate(self._frames):
-                if frame.id == frame_id:
-                    self._frames[i] = replace(frame, analysis=analysis)
-                    return
-
-    def __len__(self) -> int:
-        with self._lock:
-            return len(self._frames)
 
 
 def process_frame(
@@ -97,7 +49,7 @@ class FrameProcessor:
     def __init__(
         self,
         reader: StreamReader,
-        store: FrameStore,
+        store: FrameRepository,
         selector: FrameSelector | None = None,
         enhance_config: EnhanceConfig | None = None,
         sample_fps: float = 5.0,
@@ -140,7 +92,7 @@ class FrameProcessor:
                 "enhanced": self._enhanced,
                 "outcomes": dict(self._outcomes),
                 "avg_processing_ms": round(self._total_ms / evaluated, 1) if evaluated else None,
-                "stored": len(self.store),
+                "stored": self.store.count(),
             }
 
     def step(self) -> KeptFrame | None:

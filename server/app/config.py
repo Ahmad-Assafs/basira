@@ -5,6 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Downloaded model weights (git-ignored)
 WEIGHTS_DIR = REPO_ROOT / "server" / "weights"
+# Stored frame images (git-ignored)
+STORAGE_DIR = REPO_ROOT / "server" / "storage"
 
 
 class Settings(BaseSettings):
@@ -17,8 +19,13 @@ class Settings(BaseSettings):
     stream_reconnect_delay: float = 2.0
     # How many frames per second are checked for keeping (the stream itself runs at ~30)
     frame_sample_fps: float = 5.0
-    # Kept frames held in memory until the database is added
+    # PostgreSQL connection. Empty: keep frames in memory only (lost on restart)
+    database_url: str = ""
+    # Frames held when running without a database
     frame_buffer_size: int = 300
+    # Stored frames older than this are deleted, with their images (0 keeps them forever)
+    frame_retention_minutes: float = 30
+    retention_check_seconds: float = 60
 
     # OCR and object detection on kept frames
     vision_enabled: bool = True

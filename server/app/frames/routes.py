@@ -1,10 +1,13 @@
+import time
 from dataclasses import asdict
+from datetime import datetime
 
 import cv2
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from app.frames.pipeline import FrameProcessor, KeptFrame
+from app.db.records import FrameQuery, FrameRepository, KeptFrame
+from app.frames.pipeline import FrameProcessor
 from app.vision.annotate import annotate
 
 router = APIRouter(prefix="/frames", tags=["frames"])
@@ -14,11 +17,27 @@ def get_processor(request: Request) -> FrameProcessor:
     return request.app.state.processor
 
 
+def get_store(request: Request) -> FrameRepository:
+    return request.app.state.processor.store
+
+
 def get_frame(request: Request, frame_id: int) -> KeptFrame:
-    frame = get_processor(request).store.get(frame_id)
+    frame = get_store(request).get(frame_id)
     if frame is None:
-        raise HTTPException(status_code=404, detail="Frame not found (it may have been dropped from the buffer)")
+        raise HTTPException(status_code=404, detail="Frame not found (it may have been deleted as too old)")
     return frame
+
+
+def get_image(request: Request, frame_id: int) -> np.ndarray:
+    image = get_store(request).image(frame_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="Frame not found (it may have been deleted as too old)")
+    return image
+
+
+def unix_time(value: datetime) -> float:
+    """Times without a timezone are taken as the server's local time."""
+    return value.timestamp()
 
 
 def frame_summary(frame: KeptFrame) -> dict:
@@ -27,6 +46,7 @@ def frame_summary(frame: KeptFrame) -> dict:
     return {
         "id": frame.id,
         "timestamp": frame.timestamp,
+        "captured_at": datetime.fromtimestamp(frame.timestamp).astimezone().isoformat(timespec="milliseconds"),
         "reason": frame.reason,
         "enhancements": list(frame.enhancements),
         "metrics": {k: round(v, 4) if isinstance(v, float) else v for k, v in metrics.items()},
@@ -45,21 +65,42 @@ def jpeg_response(image: np.ndarray) -> Response:
 
 
 @router.get("")
-def list_frames(request: Request, limit: int = Query(50, ge=1, le=500)) -> list[dict]:
-    """Kept frames, newest first."""
-    return [frame_summary(f) for f in get_processor(request).store.recent(limit)]
+def list_frames(
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    minutes: float | None = Query(None, gt=0, description="Only frames from the last N minutes"),
+    start: datetime | None = Query(None, description="Only frames at or after this time, e.g. 2026-10-31T14:05:00"),
+    end: datetime | None = Query(None, description="Only frames before this time"),
+    text: str | None = Query(None, min_length=1, description="Only frames whose OCR text contains this (Arabic or English)"),
+    object: str | None = Query(None, min_length=1, description="Only frames where this object was detected, e.g. person"),
+) -> list[dict]:
+    """Stored frames, newest first. Filters combine: e.g. text=exit&minutes=10."""
+    since = time.time() - minutes * 60 if minutes else None
+    starts = [t for t in (since, unix_time(start) if start else None) if t is not None]
+    query = FrameQuery(
+        start=max(starts) if starts else None,
+        end=unix_time(end) if end else None,
+        text=text,
+        object=object,
+        limit=limit,
+    )
+    return [frame_summary(f) for f in get_store(request).search(query)]
 
 
 @router.get("/stats")
 def frame_stats(request: Request) -> dict:
-    """How many frames were evaluated, kept and rejected (by reason), and how analysis is doing."""
+    """Frames evaluated, kept and rejected (by reason), analysis status, and old-frame deletion."""
     analyzer = request.app.state.analyzer
-    return get_processor(request).stats() | {"analysis": analyzer.stats() if analyzer else None}
+    retention = request.app.state.retention
+    return get_processor(request).stats() | {
+        "analysis": analyzer.stats() if analyzer else None,
+        "retention": retention.stats(),
+    }
 
 
 @router.get("/{frame_id}.jpg", responses={200: {"content": {"image/jpeg": {}}}})
 def frame_image(request: Request, frame_id: int) -> Response:
-    return jpeg_response(get_frame(request, frame_id).image)
+    return jpeg_response(get_image(request, frame_id))
 
 
 @router.get("/{frame_id}/annotated.jpg", responses={200: {"content": {"image/jpeg": {}}}})
@@ -68,4 +109,9 @@ def frame_annotated(request: Request, frame_id: int) -> Response:
     frame = get_frame(request, frame_id)
     if frame.analysis is None:
         raise HTTPException(status_code=409, detail="Frame not analyzed yet")
-    return jpeg_response(annotate(frame.image, frame.analysis))
+    return jpeg_response(annotate(get_image(request, frame_id), frame.analysis))
+
+
+@router.get("/{frame_id}")
+def frame_detail(request: Request, frame_id: int) -> dict:
+    return frame_summary(get_frame(request, frame_id))
