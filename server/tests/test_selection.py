@@ -1,5 +1,7 @@
+from app.db.memory import MemoryFrameStore
+from app.db.records import FrameQuery
 from app.frames.enhance import EnhanceConfig
-from app.frames.pipeline import FrameProcessor, FrameStore, process_frame
+from app.frames.pipeline import FrameProcessor, process_frame
 from app.frames.quality import measure
 from app.frames.selector import FrameSelector, Reason, SelectionConfig
 from app.stream.reader import Frame
@@ -78,7 +80,7 @@ class FakeReader:
 
 def test_processor_skips_frames_it_already_saw_and_counts_outcomes():
     reader = FakeReader()
-    processor = FrameProcessor(reader, FrameStore(10))
+    processor = FrameProcessor(reader, MemoryFrameStore(10))
     assert processor.step() is None  # no frame yet
 
     reader.frame = Frame(scene(1), 0.0, 0)
@@ -96,9 +98,9 @@ def test_processor_skips_frames_it_already_saw_and_counts_outcomes():
 
 
 def test_store_drops_oldest_when_full():
-    store = FrameStore(2)
+    store = MemoryFrameStore(2)
     metrics = measure(scene())
     for t in range(3):
         store.add(float(t), scene(), metrics, Reason.KEPT_NEW, [])
-    assert [f.id for f in store.recent(10)] == [3, 2]
+    assert [f.id for f in store.search(FrameQuery(limit=10))] == [3, 2]
     assert store.get(1) is None

@@ -1,0 +1,189 @@
+"""The multimedia database: frames, OCR text and objects in PostgreSQL, images on disk."""
+
+import logging
+from pathlib import Path
+
+import numpy as np
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool, PoolTimeout
+
+from app.db.images import ImageFiles
+from app.db.records import FrameQuery, KeptFrame
+from app.frames.quality import FrameMetrics
+from app.frames.selector import Reason
+from app.vision.results import DetectedObject, FrameAnalysis, TextItem
+
+log = logging.getLogger(__name__)
+
+SCHEMA = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
+# How alike OCR text must be to the query to count as a match when it doesn't contain it
+# exactly (pg_trgm word_similarity, 0-1). 0.5 accepts "STANOARD" for "STANDARD".
+TEXT_SIMILARITY = 0.5
+
+FRAME_COLUMNS = "id, extract(epoch FROM captured_at)::float8, reason, enhancements, metrics, analyzed, ocr_ms, detect_ms"
+
+
+class DatabaseUnavailable(RuntimeError):
+    pass
+
+
+def metrics_to_json(metrics: FrameMetrics) -> dict:
+    return {
+        "sharpness": metrics.sharpness,
+        "brightness": metrics.brightness,
+        "contrast": metrics.contrast,
+        "edge_density": metrics.edge_density,
+        "dhash": f"{metrics.dhash:016x}",  # 64-bit unsigned doesn't fit a JSON-safe integer
+    }
+
+
+def metrics_from_json(data: dict) -> FrameMetrics:
+    return FrameMetrics(
+        data["sharpness"], data["brightness"], data["contrast"], data["edge_density"], int(data["dhash"], 16)
+    )
+
+
+def like_pattern(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+class PostgresFrameStore:
+    def __init__(self, url: str, images: ImageFiles, max_connections: int = 4) -> None:
+        self._url = url
+        self.images = images
+        self._pool = ConnectionPool(url, min_size=1, max_size=max_connections, open=False)
+
+    def open(self) -> None:
+        """Connects and creates the tables if needed. Raises DatabaseUnavailable if Postgres can't be reached."""
+        try:
+            self._pool.open(wait=True, timeout=10)
+        except PoolTimeout as exc:
+            self._pool.close()
+            raise DatabaseUnavailable(
+                "Cannot connect to PostgreSQL. Is Docker running? "
+                "Start it with: docker compose -f infra/docker-compose.yml up -d"
+            ) from exc
+        with self._pool.connection() as conn:
+            conn.execute(SCHEMA)
+        log.info("Database ready, images in %s", self.images.root)
+
+    def close(self) -> None:
+        self._pool.close()
+
+    def add(
+        self, timestamp: float, image: np.ndarray, metrics: FrameMetrics, reason: Reason, enhancements: list[str]
+    ) -> KeptFrame:
+        with self._pool.connection() as conn:  # One transaction: no row without its image
+            (frame_id,) = conn.execute(
+                "INSERT INTO frames (captured_at, reason, enhancements, metrics, image_path) "
+                "VALUES (to_timestamp(%s), %s, %s, %s, '') RETURNING id",
+                (timestamp, str(reason), list(enhancements), Jsonb(metrics_to_json(metrics))),
+            ).fetchone()
+            path = self.images.save(frame_id, timestamp, image)
+            conn.execute("UPDATE frames SET image_path = %s WHERE id = %s", (path, frame_id))
+        return KeptFrame(frame_id, timestamp, image, metrics, reason, tuple(enhancements))
+
+    def set_analysis(self, frame_id: int, analysis: FrameAnalysis) -> None:
+        """Stores OCR/object results. Does nothing if the frame has already been deleted."""
+        with self._pool.connection() as conn:
+            updated = conn.execute(
+                "UPDATE frames SET analyzed = true, ocr_ms = %s, detect_ms = %s WHERE id = %s",
+                (analysis.ocr_ms, analysis.detect_ms, frame_id),
+            ).rowcount
+            if not updated:
+                return
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO frame_texts (frame_id, text, confidence, language, box) VALUES (%s, %s, %s, %s, %s)",
+                    [(frame_id, t.text, t.confidence, t.language, list(t.box)) for t in analysis.texts],
+                )
+                cur.executemany(
+                    "INSERT INTO frame_objects (frame_id, label, confidence, position, area, box) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    [(frame_id, o.label, o.confidence, o.position, o.area, list(o.box)) for o in analysis.objects],
+                )
+
+    def search(self, query: FrameQuery) -> list[KeptFrame]:
+        sql = f"""
+            SELECT {FRAME_COLUMNS} FROM frames f
+            WHERE (%(start)s::float8 IS NULL OR captured_at >= to_timestamp(%(start)s))
+              AND (%(end)s::float8 IS NULL OR captured_at < to_timestamp(%(end)s))
+              AND (%(text)s::text IS NULL OR EXISTS (
+                    SELECT 1 FROM frame_texts t WHERE t.frame_id = f.id
+                      AND (t.text ILIKE %(pattern)s OR word_similarity(%(text)s, t.text) >= %(similarity)s)))
+              AND (%(object)s::text IS NULL OR EXISTS (
+                    SELECT 1 FROM frame_objects o WHERE o.frame_id = f.id AND lower(o.label) = lower(%(object)s)))
+            ORDER BY captured_at DESC
+            LIMIT %(limit)s
+        """
+        params = {
+            "start": query.start,
+            "end": query.end,
+            "text": query.text or None,
+            "pattern": like_pattern(query.text) if query.text else None,
+            "similarity": TEXT_SIMILARITY,
+            "object": query.object or None,
+            "limit": query.limit,
+        }
+        with self._pool.connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return self._to_frames(conn, rows)
+
+    def get(self, frame_id: int) -> KeptFrame | None:
+        with self._pool.connection() as conn:
+            rows = conn.execute(f"SELECT {FRAME_COLUMNS} FROM frames WHERE id = %s", (frame_id,)).fetchall()
+            frames = self._to_frames(conn, rows)
+        return frames[0] if frames else None
+
+    def image(self, frame_id: int) -> np.ndarray | None:
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT image_path FROM frames WHERE id = %s", (frame_id,)).fetchone()
+        return self.images.load(row[0]) if row else None
+
+    def delete_before(self, timestamp: float) -> int:
+        """Deletes frames captured before `timestamp`, with their text, objects and image files."""
+        with self._pool.connection() as conn:
+            paths = [
+                path
+                for (path,) in conn.execute(
+                    "DELETE FROM frames WHERE captured_at < to_timestamp(%s) RETURNING image_path", (timestamp,)
+                )
+            ]
+        for path in paths:  # After the commit, so a failed delete never leaves rows without images
+            self.images.delete(path)
+        return len(paths)
+
+    def count(self) -> int:
+        with self._pool.connection() as conn:
+            return conn.execute("SELECT count(*) FROM frames").fetchone()[0]
+
+    @staticmethod
+    def _to_frames(conn, rows) -> list[KeptFrame]:
+        ids = [row[0] for row in rows]
+        texts: dict[int, list[TextItem]] = {i: [] for i in ids}
+        objects: dict[int, list[DetectedObject]] = {i: [] for i in ids}
+        if ids:
+            for frame_id, text, confidence, language, box in conn.execute(
+                "SELECT frame_id, text, confidence, language, box FROM frame_texts WHERE frame_id = ANY(%s) ORDER BY id",
+                (ids,),
+            ):
+                texts[frame_id].append(TextItem(text, confidence, tuple(box), language))
+            for frame_id, label, confidence, position, area, box in conn.execute(
+                "SELECT frame_id, label, confidence, position, area, box FROM frame_objects "
+                "WHERE frame_id = ANY(%s) ORDER BY id",
+                (ids,),
+            ):
+                objects[frame_id].append(DetectedObject(label, confidence, tuple(box), position, area))
+
+        frames = []
+        for frame_id, timestamp, reason, enhancements, metrics, analyzed, ocr_ms, detect_ms in rows:
+            analysis = (
+                FrameAnalysis(tuple(texts[frame_id]), tuple(objects[frame_id]), ocr_ms, detect_ms) if analyzed else None
+            )
+            frames.append(
+                KeptFrame(
+                    frame_id, timestamp, None, metrics_from_json(metrics), Reason(reason), tuple(enhancements), analysis
+                )
+            )
+        return frames

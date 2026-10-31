@@ -1,19 +1,23 @@
+import time
+from datetime import datetime
+
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
-from app.frames.pipeline import FrameStore
+from app.db.memory import MemoryFrameStore
 from app.main import create_app
 from app.stream.reader import StreamReader
 from app.vision.analyzer import FrameAnalyzer
 from app.vision.results import DetectedObject, TextItem
 from tests.fakes import FakeCapture, FakeCaptureFactory, FakeDetector, FakeTextReader, wait_until
 from tests.images import scene
+from tests.test_db import CHAIR, EXIT, EXIT_AR, PERSON, fill
 
 
 def client_with(*captures: FakeCapture) -> tuple[TestClient, StreamReader]:
     reader = StreamReader("rtsp://test/live", capture_factory=FakeCaptureFactory(*captures), reconnect_delay=0.01)
-    store = FrameStore(50)
+    store = MemoryFrameStore(50)
     analyzer = FrameAnalyzer(
         store,
         FakeTextReader([TextItem("EXIT", 0.9, (10, 10, 100, 40), "en")]),
@@ -73,6 +77,39 @@ def test_frames_lists_kept_frame_with_image():
         assert image.headers["content-type"] == "image/jpeg"
         stats = client.get("/frames/stats").json()
         assert stats["kept"] >= 1
+
+
+def test_frames_search_filters():
+    store = MemoryFrameStore(10)
+    now = time.time()
+    old, new = fill(store, [(now - 600, [EXIT], [PERSON]), (now - 60, [EXIT_AR], [CHAIR])])
+    reader = StreamReader("rtsp://test/live", capture_factory=FakeCaptureFactory(), reconnect_delay=0.01)
+    client = TestClient(create_app(reader, analyzer=FrameAnalyzer(store, FakeTextReader(), FakeDetector()), store=store))
+    with client:
+        def found(**params):
+            return [f["id"] for f in client.get("/frames", params=params).json()]
+
+        assert found() == [new, old]
+        assert found(minutes=5) == [new]
+        assert found(text="exit") == [old]
+        assert found(text="مخرج") == [new]
+        assert found(object="chair") == [new]
+        assert found(object="person", minutes=5) == []
+        start = datetime.fromtimestamp(now - 120).isoformat()
+        assert found(start=start) == [new]
+        assert found(end=start) == [old]
+        frame = client.get(f"/frames/{old}").json()
+        assert frame["analysis"]["texts"][0]["text"] == "EXIT"
+        assert frame["captured_at"].startswith(datetime.fromtimestamp(now - 600).strftime("%Y-%m-%dT%H:%M"))
+        assert client.get("/frames/999").status_code == 404
+        assert client.get("/frames", params={"minutes": 0}).status_code == 422
+
+
+def test_stats_include_retention():
+    client, _ = client_with(FakeCapture(0, opened=False))
+    with client:
+        retention = client.get("/frames/stats").json()["retention"]
+        assert retention["enabled"] and retention["max_age_minutes"] == 30
 
 
 def test_kept_frames_get_text_and_objects():
