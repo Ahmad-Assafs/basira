@@ -72,6 +72,38 @@ class FakeDetector:
         return list(self.objects)
 
 
+COLOR_CHANNELS = {"blue": 0, "green": 1, "red": 2}  # BGR, like OpenCV images
+
+
+class FakeEmbedder:
+    """Embeds an image as its average colour, and the words red/green/blue as pure colours,
+    so "red" lands nearest the reddest frame, like CLIP would."""
+
+    def __init__(self, fail_on_load: bool = False) -> None:
+        self.fail_on_load = fail_on_load
+
+    def load(self) -> None:
+        if self.fail_on_load:
+            raise RuntimeError("no model")
+
+    def embed_image(self, image) -> np.ndarray:
+        vector = np.zeros(512, np.float32)
+        vector[:3] = image.reshape(-1, 3).mean(axis=0)
+        return vector / np.linalg.norm(vector)
+
+    def embed_text(self, text: str) -> np.ndarray:
+        vector = np.zeros(512, np.float32)
+        vector[COLOR_CHANNELS[text]] = 1.0
+        return vector
+
+
+def solid(color: str, size: int = 64) -> np.ndarray:
+    """A mostly-`color` image (a little of the others, so similarities differ)."""
+    image = np.full((size, size, 3), 40, np.uint8)
+    image[:, :, COLOR_CHANNELS[color]] = 220
+    return image
+
+
 def wait_until(condition, timeout: float = 2.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:

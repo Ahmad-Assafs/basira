@@ -7,6 +7,7 @@ from app.db.retention import RetentionJob
 from app.frames.quality import measure
 from app.frames.selector import Reason
 from app.vision.results import DetectedObject, FrameAnalysis, TextItem
+from tests.fakes import FakeEmbedder, solid
 from tests.images import scene
 
 EXIT = TextItem("EXIT", 0.99, (10, 10, 100, 40), "en")
@@ -40,6 +41,33 @@ def test_memory_search_filters():
     assert ids(store.search(FrameQuery(object="Chair"))) == [c, b]
     assert ids(store.search(FrameQuery(object="person", text="exit"))) == [a]
     assert store.search(FrameQuery(object="dog")) == []
+
+
+def add_colored(store, embedder, colors_and_times):
+    """Adds frames with the fake embedding of a solid colour; returns their ids."""
+    ids = []
+    for color, timestamp in colors_and_times:
+        image = solid(color)
+        frame = store.add(timestamp, image, measure(scene()), Reason.KEPT_NEW, [])
+        store.set_embedding(frame.id, embedder.embed_image(image))
+        ids.append(frame.id)
+    return ids
+
+
+def test_memory_search_similar_ranks_by_meaning():
+    store, embedder = MemoryFrameStore(10), FakeEmbedder()
+    red, blue, green = add_colored(store, embedder, [("red", 100), ("blue", 200), ("green", 300)])
+    store.add(400, scene(), measure(scene()), Reason.KEPT_NEW, [])  # No embedding yet: never returned
+    results = store.search_similar(embedder.embed_text("red"), FrameQuery())
+    assert results[0].frame.id == red
+    assert {r.frame.id for r in results[1:]} == {blue, green}
+    assert results[0].similarity > 0.9 > 0.3 > results[1].similarity
+    # Filters still apply: without the red frame, the best match is much weaker
+    filtered = store.search_similar(embedder.embed_text("red"), FrameQuery(start=150))
+    assert {r.frame.id for r in filtered} == {blue, green}
+    assert [r.frame.id for r in store.search_similar(embedder.embed_text("blue"), FrameQuery(limit=1))] == [blue]
+    store.delete_before(150)
+    assert store.search_similar(embedder.embed_text("red"), FrameQuery())[0].frame.id != red
 
 
 def test_memory_delete_before():

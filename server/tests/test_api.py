@@ -10,9 +10,9 @@ from app.main import create_app
 from app.stream.reader import StreamReader
 from app.vision.analyzer import FrameAnalyzer
 from app.vision.results import DetectedObject, TextItem
-from tests.fakes import FakeCapture, FakeCaptureFactory, FakeDetector, FakeTextReader, wait_until
+from tests.fakes import FakeCapture, FakeCaptureFactory, FakeDetector, FakeEmbedder, FakeTextReader, wait_until
 from tests.images import scene
-from tests.test_db import CHAIR, EXIT, EXIT_AR, PERSON, fill
+from tests.test_db import CHAIR, EXIT, EXIT_AR, PERSON, add_colored, fill
 
 
 def client_with(*captures: FakeCapture) -> tuple[TestClient, StreamReader]:
@@ -103,6 +103,29 @@ def test_frames_search_filters():
         assert frame["captured_at"].startswith(datetime.fromtimestamp(now - 600).strftime("%Y-%m-%dT%H:%M"))
         assert client.get("/frames/999").status_code == 404
         assert client.get("/frames", params={"minutes": 0}).status_code == 422
+
+
+def test_search_by_meaning():
+    store = MemoryFrameStore(10)
+    embedder = FakeEmbedder()
+    red, blue = add_colored(store, embedder, [("red", time.time() - 600), ("blue", time.time() - 60)])
+    reader = StreamReader("rtsp://test/live", capture_factory=FakeCaptureFactory(), reconnect_delay=0.01)
+    analyzer = FrameAnalyzer(store, FakeTextReader(), FakeDetector(), embedder=embedder)
+    with TestClient(create_app(reader, analyzer=analyzer, store=store)) as client:
+        assert wait_until(lambda: analyzer.embedder_ready)
+        results = client.get("/frames/search", params={"q": "red"}).json()
+        assert [r["id"] for r in results] == [red, blue]
+        assert results[0]["similarity"] > 0.9 and results[0]["image_url"] == f"/frames/{red}.jpg"
+        assert [r["id"] for r in client.get("/frames/search", params={"q": "red", "minutes": 5}).json()] == [blue]
+        assert [r["id"] for r in client.get("/frames/search", params={"q": "red", "min_similarity": 0.5}).json()] == [red]
+        assert client.get("/frames/search").status_code == 422  # q is required
+
+
+def test_search_by_meaning_unavailable_without_clip():
+    client, _ = client_with(FakeCapture(0, opened=False))  # Analyzer without an embedder
+    with client:
+        response = client.get("/frames/search", params={"q": "a door"})
+        assert response.status_code == 503
 
 
 def test_stats_include_retention():

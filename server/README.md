@@ -34,7 +34,7 @@ Check that the GPU is used: `python -c "import torch; print(torch.cuda.is_availa
 
 On macOS/Linux, activate with `source .venv/bin/activate`. Settings are read from the repo-root `.env` (see `.env.example`).
 
-The models download into `server/weights/` (git-ignored) the first time the server starts: YOLO11n (5 MB), EasyOCR's text detector (79 MB), its Arabic recogniser (205 MB) and its English recogniser (15 MB). To skip OCR and object detection entirely, set `VISION_ENABLED=false`.
+The models download into `server/weights/` (git-ignored) the first time the server starts: YOLO11n (5 MB), EasyOCR's text detector (79 MB), its Arabic recogniser (205 MB), its English recogniser (15 MB) and MobileCLIP2-S2 (380 MB). To skip OCR and object detection entirely, set `VISION_ENABLED=false`.
 
 ## Run
 
@@ -46,6 +46,8 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://localhost:8000/docs
 
+In scripts on Windows, call `http://127.0.0.1:8000` rather than `localhost`: Python tries IPv6 first for `localhost`, which adds ~2 seconds to every request (browsers don't have this problem).
+
 ## Endpoints
 
 | Method | Path | What it returns |
@@ -54,12 +56,13 @@ Interactive API docs: http://localhost:8000/docs
 | GET | `/stream/status` | Connection state, fps, frames received, frame size, reconnect count, last error |
 | GET | `/stream/snapshot.jpg` | Most recent frame as a JPEG (404 until the first frame arrives) |
 | GET | `/frames` | Stored frames, newest first: time, why it was kept, enhancements, quality metrics, and text and objects found (`analysis`, `null` until analyzed). Filters, combined with AND: `limit` (default 50), `minutes` (last N minutes), `start` / `end` (e.g. `2026-10-31T14:05`, local time), `text` (OCR text, Arabic or English, tolerates OCR typos), `object` (e.g. `person`) |
+| GET | `/frames/search?q=a red door` | **Search by meaning** (CLIP): frames that look like the description, most similar first, each with a `similarity`. English query. Takes the same filters as `/frames`, plus `min_similarity`. 503 while the model is loading |
 | GET | `/frames/{id}` | One stored frame |
 | GET | `/frames/stats` | Frames evaluated, kept, enhanced, rejected by reason, stored; average processing time; analysis status (models ready, device, frames analyzed and dropped, average OCR and detection time); old-frame deletion (`retention`) |
 | GET | `/frames/{id}.jpg` | A stored (enhanced) frame |
 | GET | `/frames/{id}/annotated.jpg` | The frame with object boxes (green) and text boxes (blue); 409 until analyzed |
 
-Examples: `/frames?text=exit`, `/frames?object=person&minutes=5`, `/frames?start=2026-10-31T14:00&end=2026-10-31T14:10`.
+Examples: `/frames?text=exit`, `/frames?object=person&minutes=5`, `/frames?start=2026-10-31T14:00&end=2026-10-31T14:10`, `/frames/search?q=something to sit on&minutes=10`.
 
 ## How the stream reader works
 
@@ -103,12 +106,24 @@ On an RTX 4050 Laptop: OCR ~270 ms and object detection ~13 ms per 1280×720 fra
 
 No face recognition: YOLO only reports "person", never who it is.
 
+## How search by meaning works
+
+`app/vision/embeddings.py` turns every kept frame into a **CLIP embedding**: 512 numbers that describe what the image shows. A text query becomes an embedding in the same space, so "a red door" lands near frames of red doors even when no text or YOLO label says so.
+
+- Model: **MobileCLIP2-S2** (Apple, through `open_clip`), 380 MB, downloaded into `server/weights/clip/` on first start. It is more accurate than the original CLIP ViT-B/32 and smaller. Change it with `CLIP_MODEL` / `CLIP_PRETRAINED`; turn it off with `CLIP_ENABLED=false`.
+- The embedding is computed after OCR and detection and stored in the `frames.embedding` column (`vector(512)`, pgvector). An **HNSW index** finds the nearest frames by cosine distance without comparing against every frame.
+- `/frames/search` embeds the query and returns the closest frames with their `similarity` (cosine, -1 to 1). Text-to-image similarities are naturally low: a good match is around 0.25–0.35. Filters (time, text, object) still apply, so "the shop sign I saw in the last 5 minutes" is one query.
+- The model loads in its own thread: OCR and detection start straight away, and keep working if CLIP fails to load. Frames kept before it is ready get no embedding.
+- Speed on an RTX 4050 Laptop: loading ~10 s, ~70 ms per frame, a search ~45 ms end to end.
+- Test on 4 stored frames (webcam room, card box, English signs, Arabic signs): the right frame ranked first for all 5 queries ("a man sitting in a bedroom" 0.32, "a deck of playing cards" 0.29, "a sign with English text" 0.22, "Arabic writing" 0.32, "a person wearing glasses" 0.26), and "a red car on the street", which is in none of them, scored ≤ 0.08 everywhere.
+- The text side understands **English only**. In Phase 5, questions in Arabic or French are translated to English before searching (Whisper can translate while transcribing).
+
 ## How frames are stored
 
 `app/db/` is the multimedia database. Each kept frame is stored the moment it is kept; its text and objects are added when analysis finishes.
 
 - **PostgreSQL** (`schema.sql`, created automatically when the server starts):
-  - `frames`: capture time, why it was kept, enhancements, quality metrics, image path, analysis timings
+  - `frames`: capture time, why it was kept, enhancements, quality metrics, image path, analysis timings, CLIP embedding
   - `frame_texts`: each piece of OCR text with its confidence, language and box
   - `frame_objects`: each detected object with its confidence, position (left/center/right), size and box
 - **Images** are JPEG files on disk, one folder per day: `server/storage/frames/2026-10-31/00000042.jpg` (git-ignored). The database stores only the path, which keeps it small and fast.

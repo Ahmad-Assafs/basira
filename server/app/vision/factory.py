@@ -1,5 +1,6 @@
 from app.config import WEIGHTS_DIR, Settings
 from app.vision.analyzer import AnalysisStore, FrameAnalyzer
+from app.vision.embeddings import ClipEmbedder
 from app.vision.objects import ObjectDetector
 from app.vision.ocr import TextReader
 
@@ -23,4 +24,9 @@ def build_analyzer(store: AnalysisStore, settings: Settings) -> FrameAnalyzer:
     detector = ObjectDetector(
         WEIGHTS_DIR / settings.yolo_model, device=device, min_confidence=settings.object_min_confidence
     )
-    return FrameAnalyzer(store, text_reader, detector, device=device)
+    embedder = (
+        ClipEmbedder(settings.clip_model, settings.clip_pretrained, device=device, cache_dir=WEIGHTS_DIR / "clip")
+        if settings.clip_enabled
+        else None
+    )
+    return FrameAnalyzer(store, text_reader, detector, device=device, embedder=embedder)

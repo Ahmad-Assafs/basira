@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from app.db.memory import MemoryFrameStore
+from app.db.records import FrameQuery
 from app.frames.pipeline import FrameProcessor
 from app.frames.quality import measure
 from app.frames.selector import Reason
@@ -12,7 +13,7 @@ from app.vision.annotate import annotate
 from app.vision.objects import horizontal_position
 from app.vision.ocr import best_readings, detect_language, quad_to_box, recognizer_groups
 from app.vision.results import DetectedObject, FrameAnalysis, TextItem
-from tests.fakes import FakeDetector, FakeTextReader, wait_until
+from tests.fakes import FakeDetector, FakeEmbedder, FakeTextReader, solid, wait_until
 from tests.images import scene
 
 EXIT = TextItem("EXIT", 0.95, (100, 100, 300, 160), "en")
@@ -105,6 +106,55 @@ def test_analyzer_reports_model_loading_error():
     try:
         assert wait_until(lambda: analyzer.stats()["error"] is not None)
         assert not analyzer.stats()["ready"]
+    finally:
+        analyzer.stop()
+
+
+def test_analyzer_embeds_frames_for_search_by_meaning():
+    store = MemoryFrameStore(5)
+    embedder = FakeEmbedder()
+    analyzer = FrameAnalyzer(store, FakeTextReader(), FakeDetector(), embedder=embedder)
+    analyzer.start()
+    try:
+        assert wait_until(lambda: analyzer.embedder_ready)
+        frame = store.add(0.0, solid("red"), measure(scene()), Reason.KEPT_NEW, [])
+        analyzer.submit(frame)
+        assert wait_until(lambda: analyzer.stats()["embeddings"]["embedded"] == 1)
+        assert store.search_similar(embedder.embed_text("red"), FrameQuery())[0].frame.id == frame.id
+        assert analyzer.stats()["embeddings"]["avg_embed_ms"] is not None
+    finally:
+        analyzer.stop()
+
+
+def test_clip_loads_after_ocr_and_detection():
+    order = []
+
+    class Recording(FakeEmbedder):
+        def load(self):
+            order.append("clip")
+
+    reader = FakeTextReader()
+    reader.load = lambda: order.append("ocr")
+    analyzer = FrameAnalyzer(MemoryFrameStore(5), reader, FakeDetector(), embedder=Recording())
+    analyzer.start()
+    try:
+        assert wait_until(lambda: analyzer.embedder_ready)
+        assert order == ["ocr", "clip"]  # Never at the same time: parallel torch imports deadlock
+    finally:
+        analyzer.stop()
+
+
+def test_clip_failure_keeps_ocr_and_detection_running():
+    store = MemoryFrameStore(5)
+    analyzer = FrameAnalyzer(store, FakeTextReader([EXIT]), FakeDetector(), embedder=FakeEmbedder(fail_on_load=True))
+    analyzer.start()
+    try:
+        assert wait_until(lambda: analyzer.stats()["embeddings"]["error"] is not None)
+        frame = add_frame(store)
+        analyzer.submit(frame)
+        assert wait_until(lambda: store.get(frame.id).analysis is not None)
+        stats = analyzer.stats()
+        assert stats["ready"] and not stats["embeddings"]["ready"] and stats["embeddings"]["embedded"] == 0
     finally:
         analyzer.stop()
 

@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from app.db.images import ImageFiles
-from app.db.records import FrameQuery, KeptFrame
+from app.db.records import FrameQuery, KeptFrame, SimilarFrame
 from app.frames.quality import FrameMetrics
 from app.frames.selector import Reason
 from app.vision.results import DetectedObject, FrameAnalysis, TextItem
@@ -46,6 +46,35 @@ def metrics_from_json(data: dict) -> FrameMetrics:
 def like_pattern(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+def vector_literal(embedding: np.ndarray) -> str:
+    """pgvector's text format, e.g. '[0.1,0.2]', so no extra driver package is needed."""
+    return "[" + ",".join(f"{x:.7g}" for x in embedding.ravel()) + "]"
+
+
+# The FrameQuery filters as SQL, shared by plain and similarity search
+FILTERS = """
+    (%(start)s::float8 IS NULL OR captured_at >= to_timestamp(%(start)s))
+    AND (%(end)s::float8 IS NULL OR captured_at < to_timestamp(%(end)s))
+    AND (%(text)s::text IS NULL OR EXISTS (
+          SELECT 1 FROM frame_texts t WHERE t.frame_id = f.id
+            AND (t.text ILIKE %(pattern)s OR word_similarity(%(text)s, t.text) >= %(similarity)s)))
+    AND (%(object)s::text IS NULL OR EXISTS (
+          SELECT 1 FROM frame_objects o WHERE o.frame_id = f.id AND lower(o.label) = lower(%(object)s)))
+"""
+
+
+def filter_params(query: FrameQuery) -> dict:
+    return {
+        "start": query.start,
+        "end": query.end,
+        "text": query.text or None,
+        "pattern": like_pattern(query.text) if query.text else None,
+        "similarity": TEXT_SIMILARITY,
+        "object": query.object or None,
+        "limit": query.limit,
+    }
 
 
 class PostgresFrameStore:
@@ -104,31 +133,32 @@ class PostgresFrameStore:
                     [(frame_id, o.label, o.confidence, o.position, o.area, list(o.box)) for o in analysis.objects],
                 )
 
+    def set_embedding(self, frame_id: int, embedding: np.ndarray) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("UPDATE frames SET embedding = %s::vector WHERE id = %s", (vector_literal(embedding), frame_id))
+
     def search(self, query: FrameQuery) -> list[KeptFrame]:
+        sql = f"SELECT {FRAME_COLUMNS} FROM frames f WHERE {FILTERS} ORDER BY captured_at DESC LIMIT %(limit)s"
+        with self._pool.connection() as conn:
+            rows = conn.execute(sql, filter_params(query)).fetchall()
+            return self._to_frames(conn, rows)
+
+    def search_similar(self, embedding: np.ndarray, query: FrameQuery) -> list[SimilarFrame]:
+        """Frames whose image embedding is closest to `embedding` (cosine), most similar first."""
         sql = f"""
-            SELECT {FRAME_COLUMNS} FROM frames f
-            WHERE (%(start)s::float8 IS NULL OR captured_at >= to_timestamp(%(start)s))
-              AND (%(end)s::float8 IS NULL OR captured_at < to_timestamp(%(end)s))
-              AND (%(text)s::text IS NULL OR EXISTS (
-                    SELECT 1 FROM frame_texts t WHERE t.frame_id = f.id
-                      AND (t.text ILIKE %(pattern)s OR word_similarity(%(text)s, t.text) >= %(similarity)s)))
-              AND (%(object)s::text IS NULL OR EXISTS (
-                    SELECT 1 FROM frame_objects o WHERE o.frame_id = f.id AND lower(o.label) = lower(%(object)s)))
-            ORDER BY captured_at DESC
+            SELECT {FRAME_COLUMNS}, 1 - (embedding <=> %(embedding)s::vector) AS similarity FROM frames f
+            WHERE embedding IS NOT NULL AND {FILTERS}
+            ORDER BY embedding <=> %(embedding)s::vector
             LIMIT %(limit)s
         """
-        params = {
-            "start": query.start,
-            "end": query.end,
-            "text": query.text or None,
-            "pattern": like_pattern(query.text) if query.text else None,
-            "similarity": TEXT_SIMILARITY,
-            "object": query.object or None,
-            "limit": query.limit,
-        }
+        params = filter_params(query) | {"embedding": vector_literal(embedding)}
         with self._pool.connection() as conn:
+            # With filters (e.g. last 5 minutes), keep walking the HNSW index until `limit` matches are found
+            conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
             rows = conn.execute(sql, params).fetchall()
-            return self._to_frames(conn, rows)
+            frames = self._to_frames(conn, [row[:-1] for row in rows])
+        results = [SimilarFrame(frame, float(row[-1])) for frame, row in zip(frames, rows)]
+        return sorted(results, key=lambda s: s.similarity, reverse=True)  # relaxed_order may be slightly off
 
     def get(self, frame_id: int) -> KeptFrame | None:
         with self._pool.connection() as conn:
