@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from app.db.records import FrameQuery, KeptFrame, SimilarFrame
+from app.db.records import FrameQuery, KeptFrame, QARecord, SimilarFrame
 from app.frames.quality import FrameMetrics
 from app.frames.selector import Reason
 from app.vision.results import FrameAnalysis
@@ -32,6 +32,7 @@ class MemoryFrameStore:
     def __init__(self, capacity: int) -> None:
         self._frames: deque[KeptFrame] = deque(maxlen=capacity)
         self._embeddings: dict[int, np.ndarray] = {}
+        self._qa: list[QARecord] = []
         self._lock = threading.Lock()
         self._next_id = 1
 
@@ -98,3 +99,13 @@ class MemoryFrameStore:
     def count(self) -> int:
         with self._lock:
             return len(self._frames)
+
+    def add_qa(self, record: QARecord) -> QARecord:
+        with self._lock:
+            stored = replace(record, id=len(self._qa) + 1)
+            self._qa.append(stored)
+            return stored
+
+    def recent_qa(self, limit: int) -> list[QARecord]:
+        with self._lock:
+            return list(reversed(self._qa))[:limit]

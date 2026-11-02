@@ -4,4 +4,5 @@ import os
 # OCR/YOLO models or connecting to the real database. Tests pass their own
 # fake analyzer and store to create_app(); database tests use basira_test.
 os.environ.setdefault("VISION_ENABLED", "false")
+os.environ.setdefault("ASSISTANT_ENABLED", "false")
 os.environ["DATABASE_URL"] = ""

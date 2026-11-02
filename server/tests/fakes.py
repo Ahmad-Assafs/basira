@@ -97,6 +97,52 @@ class FakeEmbedder:
         return vector
 
 
+class FakeModel:
+    """Stands in for Claude: returns the given plan and answer, and records what it was shown."""
+
+    def __init__(self, plan=None, answer=None, configured: bool = True, refuse: bool = False, fail_plan: bool = False):
+        from app.assistant.llm import DraftAnswer, SearchPlan
+
+        self.plan_result = plan or SearchPlan(
+            language="en", scene_query="what is in front", text_query=None, object_label=None, minutes_ago=None, about_now=True
+        )
+        self.answer_result = answer or DraftAnswer(answer="There is a door ahead.", confidence="high", used_frame_ids=[])
+        self.configured = configured
+        self.refuse = refuse
+        self.fail_plan = fail_plan
+        self.model = "fake"
+        self.questions: list[str] = []
+        self.evidence = None
+        self.language = None
+
+    def plan(self, question):
+        self.questions.append(question)
+        if self.fail_plan:
+            raise RuntimeError("planner down")
+        return self.plan_result
+
+    def answer(self, question, language, evidence):
+        from app.assistant.llm import ModelRefused
+
+        self.evidence, self.language = evidence, language
+        if self.refuse:
+            raise ModelRefused("refusal")
+        return self.answer_result
+
+
+class FakeSpeech:
+    def __init__(self, text: str = "what is in front of me", language: str = "en"):
+        from app.assistant.speech import Transcript
+
+        self.transcript = Transcript(text, language, 1.5)
+        self.ready = True
+        self.audio = None
+
+    def transcribe(self, audio: bytes):
+        self.audio = audio
+        return self.transcript
+
+
 def solid(color: str, size: int = 64) -> np.ndarray:
     """A mostly-`color` image (a little of the others, so similarities differ)."""
     image = np.full((size, size, 3), 40, np.uint8)

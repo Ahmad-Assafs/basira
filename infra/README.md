@@ -52,6 +52,16 @@ The backend reads the stream with OpenCV, which decodes **H.264** (and VP8) but 
 
 Open http://localhost:8889/live/publish in Chrome, set **Video codec** to **H264**, untick the microphone, and click **Publish**.
 
+## Test with a phone before the app exists
+
+The phone's browser can't use that publish page: browsers only give camera access to `localhost` or HTTPS pages. Use a free streaming app instead, such as **Larix Broadcaster** (Android and iOS):
+
+1. Phone and laptop on the same Wi-Fi.
+2. In Larix, add a connection with URL `rtsp://<laptop-ip>:8554/live` (e.g. `rtsp://192.168.10.32:8554/live`) and set the video codec to **H.264**.
+3. Allow port 8554 (TCP) through Windows Firewall on private networks, then start streaming.
+
+The server reads it exactly like the webcam. Questions can then be asked from the laptop at http://localhost:8100/ask/test while the phone films.
+
 ## Test the stream without a phone
 
 Publish a test pattern with FFmpeg, then open `http://localhost:8889/live` in a browser:

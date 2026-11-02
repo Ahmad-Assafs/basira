@@ -11,7 +11,7 @@ from dotenv import dotenv_values
 from app.config import REPO_ROOT
 from app.db.images import ImageFiles
 from app.db.postgres import PostgresFrameStore
-from app.db.records import FrameQuery
+from app.db.records import FrameQuery, QARecord
 from app.frames.quality import FrameMetrics, measure
 from app.frames.selector import Reason
 from app.vision.results import FrameAnalysis
@@ -51,7 +51,7 @@ def store(tmp_path):
     store = PostgresFrameStore(URL, ImageFiles(tmp_path / "frames"), max_connections=2)
     store.open()
     with psycopg.connect(URL, autocommit=True) as conn:
-        conn.execute("TRUNCATE frames RESTART IDENTITY CASCADE")
+        conn.execute("TRUNCATE frames, qa_history RESTART IDENTITY CASCADE")
     yield store
     store.close()
 
@@ -147,6 +147,16 @@ def test_search_similar_with_text_filter(store):
     results = store.search_similar(embedder.embed_text("red"), FrameQuery(text="exit"))
     assert [r.frame.id for r in results] == [blue]  # The only frame with EXIT, even though red is closer
     assert results[0].frame.analysis.texts == (EXIT,)
+
+
+def test_qa_history_round_trip(store):
+    first = QARecord(0, 1_793_400_000.0, "What is in front of me?", "en", "A door.", "high", (1, 2), {"about_now": True}, (), {"total_ms": 900.0}, "voice")
+    second = QARecord(0, 1_793_400_060.0, "وين المخرج؟", "ar", "لست متأكداً.", "low", (), None, ("not_sure",), {}, "text")
+    a, b = store.add_qa(first), store.add_qa(second)
+    assert a.id and b.id > a.id
+    assert store.recent_qa(10) == [b, a]
+    assert store.recent_qa(1) == [b]
+    assert store.recent_qa(10)[1].plan == {"about_now": True}
 
 
 def test_schema_can_be_applied_again(store, tmp_path):
