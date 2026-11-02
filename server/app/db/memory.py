@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from app.db.records import FrameQuery, KeptFrame
+from app.db.records import FrameQuery, KeptFrame, SimilarFrame
 from app.frames.quality import FrameMetrics
 from app.frames.selector import Reason
 from app.vision.results import FrameAnalysis
@@ -31,6 +31,7 @@ class MemoryFrameStore:
 
     def __init__(self, capacity: int) -> None:
         self._frames: deque[KeptFrame] = deque(maxlen=capacity)
+        self._embeddings: dict[int, np.ndarray] = {}
         self._lock = threading.Lock()
         self._next_id = 1
 
@@ -57,10 +58,25 @@ class MemoryFrameStore:
                     self._frames[i] = replace(frame, analysis=analysis)
                     return
 
+    def set_embedding(self, frame_id: int, embedding: np.ndarray) -> None:
+        with self._lock:
+            if any(f.id == frame_id for f in self._frames):
+                self._embeddings[frame_id] = embedding
+
     def search(self, query: FrameQuery) -> list[KeptFrame]:
         with self._lock:
             frames = sorted(self._frames, key=lambda f: f.timestamp, reverse=True)
         return [f for f in frames if matches(f, query)][: query.limit]
+
+    def search_similar(self, embedding: np.ndarray, query: FrameQuery) -> list[SimilarFrame]:
+        with self._lock:
+            candidates = [(f, self._embeddings.get(f.id)) for f in self._frames]
+        scored = [
+            SimilarFrame(f, float(np.dot(e, embedding)))  # Both normalized: dot product = cosine
+            for f, e in candidates
+            if e is not None and matches(f, query)
+        ]
+        return sorted(scored, key=lambda s: s.similarity, reverse=True)[: query.limit]
 
     def get(self, frame_id: int) -> KeptFrame | None:
         with self._lock:
@@ -75,6 +91,8 @@ class MemoryFrameStore:
             kept = [f for f in self._frames if f.timestamp >= timestamp]
             deleted = len(self._frames) - len(kept)
             self._frames = deque(kept, maxlen=self._frames.maxlen)
+            ids = {f.id for f in kept}
+            self._embeddings = {i: e for i, e in self._embeddings.items() if i in ids}
             return deleted
 
     def count(self) -> int:

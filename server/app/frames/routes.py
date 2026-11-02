@@ -4,7 +4,7 @@ from datetime import datetime
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app.db.records import FrameQuery, FrameRepository, KeptFrame
 from app.frames.pipeline import FrameProcessor
@@ -64,26 +64,28 @@ def jpeg_response(image: np.ndarray) -> Response:
     return Response(content=jpeg.tobytes(), media_type="image/jpeg")
 
 
-@router.get("")
-def list_frames(
-    request: Request,
+def frame_query(
     limit: int = Query(50, ge=1, le=500),
     minutes: float | None = Query(None, gt=0, description="Only frames from the last N minutes"),
     start: datetime | None = Query(None, description="Only frames at or after this time, e.g. 2026-10-31T14:05:00"),
     end: datetime | None = Query(None, description="Only frames before this time"),
     text: str | None = Query(None, min_length=1, description="Only frames whose OCR text contains this (Arabic or English)"),
     object: str | None = Query(None, min_length=1, description="Only frames where this object was detected, e.g. person"),
-) -> list[dict]:
-    """Stored frames, newest first. Filters combine: e.g. text=exit&minutes=10."""
+) -> FrameQuery:
     since = time.time() - minutes * 60 if minutes else None
     starts = [t for t in (since, unix_time(start) if start else None) if t is not None]
-    query = FrameQuery(
+    return FrameQuery(
         start=max(starts) if starts else None,
         end=unix_time(end) if end else None,
         text=text,
         object=object,
         limit=limit,
     )
+
+
+@router.get("")
+def list_frames(request: Request, query: FrameQuery = Depends(frame_query)) -> list[dict]:
+    """Stored frames, newest first. Filters combine: e.g. text=exit&minutes=10."""
     return [frame_summary(f) for f in get_store(request).search(query)]
 
 
@@ -96,6 +98,26 @@ def frame_stats(request: Request) -> dict:
         "analysis": analyzer.stats() if analyzer else None,
         "retention": retention.stats(),
     }
+
+
+@router.get("/search")
+def search_by_meaning(
+    request: Request,
+    q: str = Query(..., min_length=1, description="What to look for, in English, e.g. 'a red door' or 'something to sit on'"),
+    min_similarity: float = Query(0.0, ge=-1, le=1, description="Leave out frames less similar than this"),
+    query: FrameQuery = Depends(frame_query),
+) -> list[dict]:
+    """Frames that look like the description (CLIP), most similar first. Takes the same filters as /frames."""
+    analyzer = request.app.state.analyzer
+    if not analyzer or not analyzer.embedder:
+        raise HTTPException(status_code=503, detail="Search by meaning is off (VISION_ENABLED or CLIP_ENABLED is false)")
+    if not analyzer.embedder_ready:
+        raise HTTPException(status_code=503, detail="The CLIP model is still loading, or failed to load (see /frames/stats)")
+    embedding = analyzer.embedder.embed_text(q)
+    results = get_store(request).search_similar(embedding, query)
+    return [
+        frame_summary(r.frame) | {"similarity": round(r.similarity, 4)} for r in results if r.similarity >= min_similarity
+    ]
 
 
 @router.get("/{frame_id}.jpg", responses={200: {"content": {"image/jpeg": {}}}})

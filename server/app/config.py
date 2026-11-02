@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     ocr_min_confidence: float = 0.3
     yolo_model: str = "yolo11n.pt"
     object_min_confidence: float = 0.35
+    # CLIP embeddings for search by meaning (open_clip model name and pretrained tag)
+    clip_enabled: bool = True
+    clip_model: str = "MobileCLIP2-S2"
+    clip_pretrained: str = "dfndr2b"
     # Origins allowed to call the API from a browser (the dashboard dev server)
     cors_origins: list[str] = ["http://localhost:5173"]
 

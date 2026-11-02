@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS frames (
     detect_ms    real
 );
 CREATE INDEX IF NOT EXISTS frames_captured_at_idx ON frames (captured_at DESC);
+-- CLIP embedding of the image (MobileCLIP2-S2), for search by meaning. NULL until computed.
+ALTER TABLE frames ADD COLUMN IF NOT EXISTS embedding vector(512);
+-- HNSW index: nearest neighbours by cosine distance without scanning every frame
+CREATE INDEX IF NOT EXISTS frames_embedding_idx ON frames USING hnsw (embedding vector_cosine_ops);
 
 -- Text read by OCR. Deleting a frame deletes its text and objects.
 CREATE TABLE IF NOT EXISTS frame_texts (

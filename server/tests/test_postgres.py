@@ -15,8 +15,9 @@ from app.db.records import FrameQuery
 from app.frames.quality import FrameMetrics, measure
 from app.frames.selector import Reason
 from app.vision.results import FrameAnalysis
+from tests.fakes import FakeEmbedder
 from tests.images import scene
-from tests.test_db import CHAIR, EXIT, EXIT_AR, PERSON, fill, ids
+from tests.test_db import CHAIR, EXIT, EXIT_AR, PERSON, add_colored, fill, ids
 
 
 def test_database_url() -> str | None:
@@ -125,6 +126,27 @@ def test_analysis_for_deleted_frame_is_ignored(store):
     store.delete_before(200)
     store.set_analysis(frame.id, FrameAnalysis((EXIT,), (), 1.0, 1.0))  # No error
     assert store.count() == 0
+
+
+def test_search_similar_ranks_by_meaning(store):
+    embedder = FakeEmbedder()
+    red, blue, green = add_colored(store, embedder, [("red", 100), ("blue", 200), ("green", 300)])
+    store.add(400, scene(), measure(scene()), Reason.KEPT_NEW, [])  # No embedding: never returned
+    results = store.search_similar(embedder.embed_text("red"), FrameQuery())
+    assert results[0].frame.id == red
+    assert {r.frame.id for r in results[1:]} == {blue, green}
+    assert results[0].similarity == pytest.approx(220 / (220**2 + 2 * 40**2) ** 0.5, abs=1e-4)
+    assert {r.frame.id for r in store.search_similar(embedder.embed_text("red"), FrameQuery(start=150))} == {blue, green}
+    assert [r.frame.id for r in store.search_similar(embedder.embed_text("green"), FrameQuery(limit=1))] == [green]
+
+
+def test_search_similar_with_text_filter(store):
+    embedder = FakeEmbedder()
+    red, blue = add_colored(store, embedder, [("red", 100), ("blue", 200)])
+    store.set_analysis(blue, FrameAnalysis((EXIT,), (), 1.0, 1.0))
+    results = store.search_similar(embedder.embed_text("red"), FrameQuery(text="exit"))
+    assert [r.frame.id for r in results] == [blue]  # The only frame with EXIT, even though red is closer
+    assert results[0].frame.analysis.texts == (EXIT,)
 
 
 def test_schema_can_be_applied_again(store, tmp_path):

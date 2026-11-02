@@ -27,13 +27,19 @@ class KeptFrame:
 
 @dataclass(frozen=True)
 class FrameQuery:
-    """All filters are optional and combined with AND. Results are newest first."""
+    """All filters are optional and combined with AND. Results are newest first (or most similar first)."""
 
     start: float | None = None  # Unix time, inclusive
     end: float | None = None  # Unix time, exclusive
     text: str | None = None  # OCR text containing this (Postgres also accepts near misses like OCR typos)
     object: str | None = None  # Detected object label, e.g. "person"
     limit: int = 50
+
+
+@dataclass(frozen=True)
+class SimilarFrame:
+    frame: KeptFrame
+    similarity: float  # Cosine similarity of the CLIP embeddings, -1 to 1 (text vs image: usually 0.1-0.35)
 
 
 class FrameRepository(Protocol):
@@ -43,7 +49,9 @@ class FrameRepository(Protocol):
         self, timestamp: float, image: np.ndarray, metrics: FrameMetrics, reason: Reason, enhancements: list[str]
     ) -> KeptFrame: ...
     def set_analysis(self, frame_id: int, analysis: FrameAnalysis) -> None: ...
+    def set_embedding(self, frame_id: int, embedding: np.ndarray) -> None: ...
     def search(self, query: FrameQuery) -> list[KeptFrame]: ...
+    def search_similar(self, embedding: np.ndarray, query: FrameQuery) -> list[SimilarFrame]: ...
     def get(self, frame_id: int) -> KeptFrame | None: ...
     def image(self, frame_id: int) -> np.ndarray | None: ...
     def delete_before(self, timestamp: float) -> int: ...
