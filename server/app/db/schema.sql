@@ -46,3 +46,20 @@ CREATE TABLE IF NOT EXISTS frame_objects (
 );
 CREATE INDEX IF NOT EXISTS frame_objects_frame_idx ON frame_objects (frame_id);
 CREATE INDEX IF NOT EXISTS frame_objects_label_idx ON frame_objects (label);
+
+-- Questions and answers, for the dashboard's Q&A history. frame_ids is not a foreign key:
+-- the frames are deleted after the retention window, the history is kept.
+CREATE TABLE IF NOT EXISTS qa_history (
+    id            bigserial PRIMARY KEY,
+    asked_at      timestamptz NOT NULL,
+    question      text NOT NULL,
+    language      text NOT NULL,
+    answer        text NOT NULL,             -- exactly what the phone speaks
+    confidence    text NOT NULL,             -- high, medium or low
+    frame_ids     bigint[] NOT NULL DEFAULT '{}',
+    plan          jsonb,                     -- the search plan the model made
+    rules_applied text[] NOT NULL DEFAULT '{}',
+    timings       jsonb NOT NULL DEFAULT '{}',
+    source        text NOT NULL              -- voice or text
+);
+CREATE INDEX IF NOT EXISTS qa_history_asked_at_idx ON qa_history (asked_at DESC);

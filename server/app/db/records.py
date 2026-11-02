@@ -42,6 +42,23 @@ class SimilarFrame:
     similarity: float  # Cosine similarity of the CLIP embeddings, -1 to 1 (text vs image: usually 0.1-0.35)
 
 
+@dataclass(frozen=True)
+class QARecord:
+    """One question and its answer, kept for the dashboard's Q&A history."""
+
+    id: int  # 0 until stored
+    asked_at: float  # Unix time
+    question: str
+    language: str  # en, fr or ar
+    answer: str  # Exactly what the phone speaks, after the safety rules
+    confidence: str  # high, medium or low
+    frame_ids: tuple[int, ...]  # Frames the answer is based on
+    plan: dict | None  # The search plan the model made
+    rules_applied: tuple[str, ...]  # Safety rules that changed the answer: no_safety_claims, not_sure
+    timings: dict  # stt_ms, plan_ms, retrieve_ms, answer_ms, total_ms
+    source: str  # voice or text
+
+
 class FrameRepository(Protocol):
     def open(self) -> None: ...
     def close(self) -> None: ...
@@ -56,3 +73,5 @@ class FrameRepository(Protocol):
     def image(self, frame_id: int) -> np.ndarray | None: ...
     def delete_before(self, timestamp: float) -> int: ...
     def count(self) -> int: ...
+    def add_qa(self, record: QARecord) -> QARecord: ...  # Returns it with its id
+    def recent_qa(self, limit: int) -> list[QARecord]: ...  # Newest first

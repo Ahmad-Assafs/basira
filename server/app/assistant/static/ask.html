@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basira · Ask</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1c2430; --muted: #667085; --accent: #1f5c99; --line: #e3e7ee; --warn: #b54708; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11151b; --card: #1a2029; --text: #e6e9ef; --muted: #98a2b3; --accent: #6aa7e8; --line: #2a323e; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { margin: 0 0 4px; font-size: 26px; } .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  #record { width: 100%; padding: 18px; font-size: 18px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
+  #record.on { background: #c0392b; }
+  form { display: flex; gap: 8px; margin-top: 12px; }
+  input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  button.secondary { padding: 10px 16px; border: 1px solid var(--accent); border-radius: 8px; background: transparent; color: var(--accent); cursor: pointer; }
+  #status { color: var(--muted); min-height: 24px; margin-top: 10px; }
+  .q { color: var(--muted); } .a { font-size: 20px; margin: 6px 0 10px; }
+  .meta { color: var(--muted); font-size: 13px; } .rule { color: var(--warn); }
+  .frames { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .frames img { height: 90px; border-radius: 6px; border: 1px solid var(--line); }
+  [dir=rtl] { text-align: right; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Basira · Ask</h1>
+  <p class="sub">Ask about what the camera saw, by voice or text, in English, French or Arabic. The answer is spoken aloud.</p>
+  <div class="card">
+    <button id="record">🎤 Hold to ask</button>
+    <form id="text-form"><input id="text" placeholder="…or type a question, e.g. What is in front of me?" autocomplete="off"><button class="secondary">Ask</button></form>
+    <div id="status"></div>
+  </div>
+  <div id="answers"></div>
+</main>
+<script>
+const statusEl = document.getElementById("status");
+const answersEl = document.getElementById("answers");
+const recordBtn = document.getElementById("record");
+const VOICES = { en: "en-US", fr: "fr-FR", ar: "ar-SA" };
+let recorder = null, chunks = [];
+
+function show(text) { statusEl.textContent = text; }
+
+function speak(text, language) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = VOICES[language] || "en-US";
+  speechSynthesis.speak(utterance);
+}
+
+function render(qa) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.dir = qa.language === "ar" ? "rtl" : "ltr";
+  const t = qa.timings;
+  const timing = ["stt_ms", "plan_ms", "retrieve_ms", "answer_ms", "total_ms"].filter(k => t[k] !== undefined).map(k => `${k.replace("_ms", "")} ${Math.round(t[k])} ms`).join(" · ");
+  card.innerHTML = `<div class="q"></div><div class="a"></div>
+    <div class="meta">${qa.language} · confidence ${qa.confidence} · ${qa.source} · ${timing}</div>
+    ${qa.rules_applied.length ? `<div class="meta rule">Safety rules applied: ${qa.rules_applied.join(", ")}</div>` : ""}
+    <div class="frames">${qa.frames.map(f => `<a href="${f.image_url}" target="_blank"><img src="${f.image_url}" alt="frame ${f.id}"></a>`).join("")}</div>`;
+  card.querySelector(".q").textContent = qa.question || "(nothing heard)";
+  card.querySelector(".a").textContent = qa.answer;
+  answersEl.prepend(card);
+  speak(qa.answer, qa.language);
+}
+
+async function send(url, options) {
+  show("Thinking…");
+  try {
+    const response = await fetch(url, options);
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail || response.statusText);
+    render(body);
+    show("");
+  } catch (error) {
+    show("Error: " + error.message);
+  }
+}
+
+document.getElementById("text-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const question = document.getElementById("text").value.trim();
+  if (!question) return;
+  document.getElementById("text").value = "";
+  send("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+});
+
+async function start() {
+  if (recorder) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach(track => track.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType });
+      recorder = null;
+      recordBtn.classList.remove("on");
+      recordBtn.textContent = "🎤 Hold to ask";
+      send("/ask/voice", { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob });
+    };
+    recorder.start();
+    recordBtn.classList.add("on");
+    recordBtn.textContent = "Listening… release to send";
+    show("");
+  } catch (error) {
+    show("Microphone not available: " + error.message);
+  }
+}
+function stop() { if (recorder && recorder.state === "recording") recorder.stop(); }
+
+recordBtn.addEventListener("pointerdown", start);
+recordBtn.addEventListener("pointerup", stop);
+recordBtn.addEventListener("pointerleave", stop);
+recordBtn.addEventListener("keydown", e => { if (e.key === " " && !e.repeat) { e.preventDefault(); start(); } });
+recordBtn.addEventListener("keyup", e => { if (e.key === " ") stop(); });
+
+fetch("/ask/status").then(r => r.json()).then(s => {
+  if (!s.enabled) show("The assistant is off.");
+  else if (!s.configured) show("No API key for the answer model yet: add GEMINI_API_KEY to .env and restart the server.");
+  else if (s.speech.enabled && !s.speech.ready) show("Speech model still loading: typed questions work now.");
+});
+</script>
+</body>
+</html>

@@ -39,6 +39,19 @@ class Settings(BaseSettings):
     clip_enabled: bool = True
     clip_model: str = "MobileCLIP2-S2"
     clip_pretrained: str = "dfndr2b"
+    # Voice Q&A: a vision-language model answers from the retrieved frames
+    assistant_enabled: bool = True
+    vlm_provider: str = "gemini"  # gemini (free tier) or claude
+    gemini_api_key: str = ""  # From https://aistudio.google.com/apikey
+    # Lite: ~2 s per call on the free tier; the bigger Flash models timed out there
+    gemini_model: str = "gemini-flash-lite-latest"
+    vlm_api_key: str = ""  # Claude API key (or set ANTHROPIC_API_KEY)
+    vlm_model: str = "claude-haiku-5-5"
+    vlm_effort: str = "low"  # Claude only: low, medium, high (more thinking is slower)
+    assistant_max_frames: int = 4  # Frames shown to the model per question
+    # Speech to text (faster-whisper): tiny, base, small, medium, large-v3-turbo
+    whisper_model: str = "small"
+    whisper_device: str = "auto"
     # Origins allowed to call the API from a browser (the dashboard dev server)
     cors_origins: list[str] = ["http://localhost:5173"]
 

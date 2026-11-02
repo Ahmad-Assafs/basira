@@ -1,6 +1,7 @@
 """The multimedia database: frames, OCR text and objects in PostgreSQL, images on disk."""
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from app.db.images import ImageFiles
-from app.db.records import FrameQuery, KeptFrame, SimilarFrame
+from app.db.records import FrameQuery, KeptFrame, QARecord, SimilarFrame
 from app.frames.quality import FrameMetrics
 from app.frames.selector import Reason
 from app.vision.results import DetectedObject, FrameAnalysis, TextItem
@@ -187,6 +188,37 @@ class PostgresFrameStore:
     def count(self) -> int:
         with self._pool.connection() as conn:
             return conn.execute("SELECT count(*) FROM frames").fetchone()[0]
+
+    def add_qa(self, record: QARecord) -> QARecord:
+        with self._pool.connection() as conn:
+            (qa_id,) = conn.execute(
+                "INSERT INTO qa_history (asked_at, question, language, answer, confidence, frame_ids, plan, "
+                "rules_applied, timings, source) VALUES (to_timestamp(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (
+                    record.asked_at,
+                    record.question,
+                    record.language,
+                    record.answer,
+                    record.confidence,
+                    list(record.frame_ids),
+                    Jsonb(record.plan) if record.plan is not None else None,
+                    list(record.rules_applied),
+                    Jsonb(record.timings),
+                    record.source,
+                ),
+            ).fetchone()
+        return replace(record, id=qa_id)
+
+    def recent_qa(self, limit: int) -> list[QARecord]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, extract(epoch FROM asked_at)::float8, question, language, answer, confidence, frame_ids, "
+                "plan, rules_applied, timings, source FROM qa_history ORDER BY asked_at DESC, id DESC LIMIT %s",
+                (limit,),
+            ).fetchall()
+        return [
+            QARecord(r[0], r[1], r[2], r[3], r[4], r[5], tuple(r[6]), r[7], tuple(r[8]), r[9], r[10]) for r in rows
+        ]
 
     @staticmethod
     def _to_frames(conn, rows) -> list[KeptFrame]:

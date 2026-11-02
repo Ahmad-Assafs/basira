@@ -1,10 +1,13 @@
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import STORAGE_DIR, settings
+from app.assistant.assistant import Assistant
+from app.assistant.routes import router as assistant_router
+from app.config import STORAGE_DIR, WEIGHTS_DIR, settings
 from app.db.memory import MemoryFrameStore
 from app.db.records import FrameRepository
 from app.db.retention import RetentionJob
@@ -28,13 +31,34 @@ def build_store() -> FrameRepository:
     return PostgresFrameStore(settings.database_url, ImageFiles(STORAGE_DIR / "frames"))
 
 
+def build_assistant(store: FrameRepository, analyzer: FrameAnalyzer | None) -> Assistant:
+    from app.assistant.llm import ClaudeModel, GeminiModel
+    from app.assistant.speech import SpeechToText
+
+    if settings.vlm_provider == "claude":
+        model = ClaudeModel(settings.vlm_api_key, settings.vlm_model, settings.vlm_effort)
+        key_name = "VLM_API_KEY"
+    else:
+        model = GeminiModel(settings.gemini_api_key, settings.gemini_model)
+        key_name = "GEMINI_API_KEY"
+    if not model.configured:
+        log.warning("No API key for %s (%s in .env): questions can't be answered until one is added", model.model, key_name)
+    speech = SpeechToText(settings.whisper_model, settings.whisper_device, model_dir=WEIGHTS_DIR / "whisper")
+
+    def embedder():
+        return analyzer.embedder if analyzer and analyzer.embedder_ready else None
+
+    return Assistant(store, model, speech, embedder, max_frames=settings.assistant_max_frames)
+
+
 def create_app(
     reader: StreamReader | None = None,
     analyzer: FrameAnalyzer | None = None,
     store: FrameRepository | None = None,
     retention: RetentionJob | None = None,
+    assistant: Assistant | None = None,
 ) -> FastAPI:
-    """Build the app. Tests pass their own reader, analyzer and store; normally they come from settings."""
+    """Build the app. Tests pass their own reader, analyzer, store and assistant; normally they come from settings."""
     reader = reader or StreamReader(settings.rtsp_url, reconnect_delay=settings.stream_reconnect_delay)
     if store is None:
         store = build_store()
@@ -45,6 +69,8 @@ def create_app(
     retention = retention or RetentionJob(
         store, settings.frame_retention_minutes, interval_seconds=settings.retention_check_seconds
     )
+    if assistant is None and settings.assistant_enabled:
+        assistant = build_assistant(store, analyzer)
     processor = FrameProcessor(
         reader,
         store,
@@ -60,6 +86,13 @@ def create_app(
         processor.start()
         if analyzer:
             analyzer.start()
+        if assistant:
+
+            def vision_loaded() -> bool:
+                stats = analyzer.stats() if analyzer else None
+                return stats is None or stats["ready"] or stats["error"] is not None
+
+            threading.Thread(target=assistant.warm_up, args=(vision_loaded,), name="speech-loader", daemon=True).start()
         yield
         if analyzer:
             analyzer.stop()
@@ -73,6 +106,7 @@ def create_app(
     app.state.processor = processor
     app.state.analyzer = analyzer
     app.state.retention = retention
+    app.state.assistant = assistant
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -82,6 +116,7 @@ def create_app(
     )
     app.include_router(stream_router)
     app.include_router(frames_router)
+    app.include_router(assistant_router)
 
     @app.get("/health", tags=["health"])
     def health() -> dict:
