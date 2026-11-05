@@ -1,3 +1,5 @@
+<img src="server/app/static/logo-mark.svg" alt="Basira logo" width="72">
+
 # Basira (بصيرة)
 
 **An AI that describes the world out loud** — a voice assistant with eyes for blind and visually impaired people.
@@ -7,6 +9,8 @@ A phone streams live video to a server. The server keeps only the useful frames,
 > ⚠️ Basira is a **helper, not a replacement** for a white cane or guide dog. It never says something is "safe", and it says *"I'm not sure"* when the evidence is weak.
 
 Multimedia Database and Image Processing — Fall 2026/2027.
+
+**Design:** logo, colors and screens are in the Figma file [Basira — Logo & UI](https://www.figma.com/design/CyFBwYwgGuyukCIuvzMKEJ). The name means *insight* in Arabic; the logo is an eye whose iris is a warm light. The UI is dark and high-contrast by default for low-vision users, with large touch targets and right-to-left layout for Arabic. Try it at http://localhost:8100/ask/test.
 
 ## How it works
 

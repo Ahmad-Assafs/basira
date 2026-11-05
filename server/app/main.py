@@ -1,9 +1,11 @@
 import logging
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.assistant.assistant import Assistant
 from app.assistant.routes import router as assistant_router
@@ -19,6 +21,8 @@ from app.vision.analyzer import FrameAnalyzer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def build_store() -> FrameRepository:
@@ -117,6 +121,8 @@ def create_app(
     app.include_router(stream_router)
     app.include_router(frames_router)
     app.include_router(assistant_router)
+    # Logo and shared styles (design tokens from the Figma file)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/health", tags=["health"])
     def health() -> dict:

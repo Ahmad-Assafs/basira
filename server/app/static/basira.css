@@ -1,0 +1,75 @@
+/* Basira design tokens, from the Figma file "Basira — Logo & UI"
+   (https://www.figma.com/design/CyFBwYwgGuyukCIuvzMKEJ). Dark first: high contrast for low vision. */
+:root {
+  --bg: #0B1220;
+  --surface: #131C2E;
+  --surface-2: #1B2740;
+  --line: #2A3756;
+  --text: #F4F6FB;
+  --text-muted: #A7B1C8;
+  --accent: #FFC23D;
+  --accent-ink: #1A1200;
+  --accent-text: #FFC23D;
+  --record: #FF5C5C;
+  --warn: #FF9F43;
+  --success: #3DD68C;
+  --info: #6AA7E8;
+
+  --space-4: 4px; --space-8: 8px; --space-12: 12px; --space-16: 16px; --space-24: 24px; --space-32: 32px;
+  --radius-8: 8px; --radius-12: 12px; --radius-20: 20px; --radius-full: 999px;
+
+  --font: "Inter", "Cairo", system-ui, sans-serif;
+  --font-arabic: "Cairo", "Inter", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #F5F7FB;
+    --surface: #FFFFFF;
+    --surface-2: #EEF2F8;
+    --line: #D8DFEA;
+    --text: #0E1626;
+    --text-muted: #5B6880;
+    --accent-text: #8A5A00;
+    --record: #D92D2D;
+    --warn: #B54708;
+    --success: #0E8A4F;
+    --info: #1F5C99;
+    color-scheme: light;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--font); }
+[lang="ar"], [dir="rtl"] { font-family: var(--font-arabic); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+/* Type ramp (Figma text styles) */
+.t-display { font-size: 40px; line-height: 48px; font-weight: 700; }
+.t-heading { font-size: 24px; line-height: 32px; font-weight: 700; }
+.t-title { font-size: 18px; line-height: 26px; font-weight: 600; }
+.t-answer { font-size: 22px; line-height: 32px; font-weight: 500; }
+.t-body { font-size: 16px; line-height: 24px; }
+.t-label { font-size: 14px; line-height: 20px; font-weight: 600; }
+.t-caption { font-size: 13px; line-height: 18px; }
+.muted { color: var(--text-muted); }
+
+/* Logo lockup */
+.lockup { display: inline-flex; align-items: center; gap: 14px; color: var(--text); text-decoration: none; }
+.lockup img { width: 48px; height: 48px; display: block; }
+.lockup .name { font-size: 28px; line-height: 32px; font-weight: 700; letter-spacing: -0.01em; }
+.lockup .name-ar { font: 600 16px/22px var(--font-arabic); color: var(--accent-text); }
+
+/* Pill (Figma component "Pill", Tone variants) */
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: var(--radius-full);
+  background: var(--surface-2); color: var(--text-muted); font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.pill.success { color: var(--success); }
+.pill.warn { color: var(--warn); }
+.pill.info { color: var(--info); }
+.pill.live { color: var(--record); }
+.pill[lang="ar"] { font-family: var(--font-arabic); }
+
+/* Surfaces */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-20); padding: 20px 24px; }
