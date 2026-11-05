@@ -40,6 +40,12 @@ NOTHING_SEEN = {
     "ar": "لست متأكداً. ليست لدي صورة حديثة للإجابة. وجّه الكاميرا واسأل مرة أخرى.",
 }
 
+SERVICE_DOWN = {
+    "en": "I'm not sure. I can't reach the answer service right now. Please try again in a moment.",
+    "fr": "Je n'en suis pas certain. Le service de réponse est injoignable pour le moment. Réessayez dans un instant.",
+    "ar": "لست متأكداً. لا يمكنني الوصول إلى خدمة الإجابة الآن. حاول مرة أخرى بعد قليل.",
+}
+
 SENTENCE_END = re.compile(r"(?<=[.!?؟])\s+")
 
 

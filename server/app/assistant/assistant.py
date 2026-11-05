@@ -17,7 +17,7 @@ from typing import Protocol
 import numpy as np
 
 from app.assistant.llm import DraftAnswer, Evidence, ModelRefused, SearchPlan
-from app.assistant.safety import NOT_SURE, NOTHING_SEEN, apply_rules, normalize_language
+from app.assistant.safety import NOT_SURE, NOTHING_SEEN, SERVICE_DOWN, apply_rules, normalize_language
 from app.assistant.speech import Transcript
 from app.db.records import FrameQuery, FrameRepository, KeptFrame, QARecord
 
@@ -144,20 +144,29 @@ class Assistant:
             return self._save(asked_at, question, language, NOTHING_SEEN[language], "low", [], plan, ["not_sure"], timer, source)
 
         started = time.perf_counter()
-        try:
-            draft = self._model.answer(question, language, evidence)
-        except ModelRefused:
-            draft = DraftAnswer(answer=NOT_SURE[language], confidence="low", used_frame_ids=[])
-        except Exception as exc:
-            log.exception("Answering failed")
-            raise AssistantUnavailable(f"the answer model failed: {exc}") from exc
+        draft, service_error = self._answer(question, language, evidence)
         timer.measure("answer", started)
 
         answer, rules = apply_rules(draft.answer, language, confident=draft.confidence != "low")
+        if service_error:
+            rules = ["service_error"] + [r for r in rules if r != "not_sure"]
         shown = {e.frame_id for e in evidence}
         frame_ids = [i for i in draft.used_frame_ids if i in shown] or [e.frame_id for e in evidence]
         timer.measure("total", total_started)
         return self._save(asked_at, question, language, answer, draft.confidence, frame_ids, plan, rules, timer, source)
+
+    def _answer(self, question: str, language: str, evidence: list[Evidence]) -> tuple[DraftAnswer, bool]:
+        """Asks the model; on a failure (e.g. an upload timeout on a slow connection) retries once with
+        only the best frame, then gives a spoken "I'm not sure" instead of an error. Returns (draft, failed)."""
+        attempts = [evidence] if len(evidence) == 1 else [evidence, evidence[:1]]
+        for i, frames in enumerate(attempts):
+            try:
+                return self._model.answer(question, language, frames), False
+            except ModelRefused:
+                return DraftAnswer(answer=NOT_SURE[language], confidence="low", used_frame_ids=[]), False
+            except Exception:
+                log.exception("Answering failed (attempt %d of %d, %d frames)", i + 1, len(attempts), len(frames))
+        return DraftAnswer(answer=SERVICE_DOWN[language], confidence="low", used_frame_ids=[]), True
 
     def _plan(self, question: str, hint: str) -> SearchPlan:
         try:
