@@ -4,46 +4,139 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Basira · Ask</title>
+<link rel="icon" href="/static/logo-mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Cairo:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/basira.css">
 <style>
-  :root { --bg: #f6f7f9; --card: #fff; --text: #1c2430; --muted: #667085; --accent: #1f5c99; --line: #e3e7ee; --warn: #b54708; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #11151b; --card: #1a2029; --text: #e6e9ef; --muted: #98a2b3; --accent: #6aa7e8; --line: #2a323e; } }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { margin: 0 0 4px; font-size: 26px; } .sub { color: var(--muted); margin: 0 0 20px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-  #record { width: 100%; padding: 18px; font-size: 18px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
-  #record.on { background: #c0392b; }
-  form { display: flex; gap: 8px; margin-top: 12px; }
-  input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
-  button.secondary { padding: 10px 16px; border: 1px solid var(--accent); border-radius: 8px; background: transparent; color: var(--accent); cursor: pointer; }
-  #status { color: var(--muted); min-height: 24px; margin-top: 10px; }
-  .q { color: var(--muted); } .a { font-size: 20px; margin: 6px 0 10px; }
-  .meta { color: var(--muted); font-size: 13px; } .rule { color: var(--warn); }
-  .frames { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  .frames img { height: 90px; border-radius: 6px; border: 1px solid var(--line); }
-  [dir=rtl] { text-align: right; }
+  /* Layout of the Figma screen "Ask — Desktop" / "Ask — Mobile" */
+  .page { max-width: 816px; margin: 0 auto; padding: 32px 48px 56px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .status { display: flex; gap: 8px; flex-wrap: wrap; }
+  main { max-width: 720px; margin: 0 auto; }
+  .hero { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 48px 0 32px; text-align: center; }
+  .hero h1 { margin: 0; }
+
+  /* Figma component "Talk button": State=Idle / Listening / Thinking */
+  #talk { width: 168px; height: 168px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 40px 8px rgb(255 194 61 / 0.35);
+    transition: transform .12s ease, background .2s ease, box-shadow .2s ease; touch-action: none; }
+  #talk:active { transform: scale(0.97); }
+  #talk svg { width: 64px; height: 64px; }
+  #talk.listening { background: var(--record); color: #F4F6FB; box-shadow: 0 0 0 14px rgb(255 92 92 / 0.35); }
+  #talk.thinking { background: var(--surface-2); color: var(--text); box-shadow: none; cursor: progress; }
+  #talk.thinking svg { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { #talk, #talk.thinking svg { transition: none; animation: none; } }
+  .langs { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+  /* Figma component "Ask bar" */
+  #ask-form { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 24px; border-radius: var(--radius-full);
+    background: var(--surface); border: 1px solid var(--line); }
+  #ask-form:focus-within { border-color: var(--accent); }
+  #text { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; padding: 10px 0; }
+  #text::placeholder { color: var(--text-muted); }
+  #text:focus { outline: none; }
+  #send { width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; cursor: pointer; }
+  #send svg { width: 22px; height: 22px; }
+  #message { min-height: 24px; margin: 12px 0 0; text-align: center; }
+  #message.error { color: var(--warn); }
+
+  /* Figma component "Answer card" */
+  .answers-title { display: flex; justify-content: space-between; align-items: baseline; margin: 40px 0 16px; }
+  .answers-title h2 { margin: 0; }
+  .answers-title button { border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; padding: 4px; }
+  #answers { display: flex; flex-direction: column; gap: 16px; }
+  .answer { display: flex; flex-direction: column; gap: 12px; }
+  .answer .q, .answer .a { margin: 0; }
+  .answer[dir="rtl"] .a { font: 600 22px/36px var(--font-arabic); }
+  .answer[dir="rtl"] .q { font-family: var(--font-arabic); }
+  .meta, .frames { display: flex; gap: 8px; flex-wrap: wrap; }
+  .frames { gap: 12px; }
+  .safety { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-12);
+    background: var(--surface-2); border: 1px solid var(--warn); color: var(--warn); }
+  .safety svg { width: 18px; height: 18px; flex: none; }
+  .frame { display: flex; flex-direction: column; gap: 8px; color: var(--text-muted); text-decoration: none; }
+  .frame img { width: 160px; height: 90px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+  .empty { text-align: center; padding: 32px 24px; }
+
+  @media (max-width: 640px) {
+    .page { padding: 20px 24px 48px; }
+    .lockup img { width: 36px; height: 36px; }
+    .lockup .name { font-size: 18px; line-height: 26px; }
+    .lockup .name-ar, .status .optional { display: none; }
+    .hero { padding: 28px 0 24px; }
+    .hero h1 { font-size: 18px; line-height: 26px; }
+    .frame img { width: 132px; height: 74px; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>Basira · Ask</h1>
-  <p class="sub">Ask about what the camera saw, by voice or text, in English, French or Arabic. The answer is spoken aloud.</p>
-  <div class="card">
-    <button id="record">🎤 Hold to ask</button>
-    <form id="text-form"><input id="text" placeholder="…or type a question, e.g. What is in front of me?" autocomplete="off"><button class="secondary">Ask</button></form>
-    <div id="status"></div>
-  </div>
-  <div id="answers"></div>
-</main>
-<script>
-const statusEl = document.getElementById("status");
-const answersEl = document.getElementById("answers");
-const recordBtn = document.getElementById("record");
-const VOICES = { en: "en-US", fr: "fr-FR", ar: "ar-SA" };
-let recorder = null, chunks = [];
+<div class="page">
+  <header>
+    <a class="lockup" href="/ask/test" aria-label="Basira home">
+      <img src="/static/logo-mark.svg" alt="">
+      <span><span class="name">Basira</span><br><span class="name-ar" lang="ar">بصيرة</span></span>
+    </a>
+    <div class="status" id="status" aria-live="polite"></div>
+  </header>
 
-function show(text) { statusEl.textContent = text; }
+  <main>
+    <section class="hero">
+      <h1 class="t-heading">Ask about what the camera sees, by voice or text</h1>
+      <button id="talk" aria-label="Hold to ask" aria-describedby="hint">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+      </button>
+      <div class="t-title" id="talk-label">Hold to ask</div>
+      <div class="langs"><span class="pill">English</span><span class="pill">Français</span><span class="pill" lang="ar">العربية</span></div>
+      <p class="t-caption muted" id="hint" style="margin:0">Hold the button (or the space bar), speak, release. The answer is read aloud.</p>
+    </section>
+
+    <form id="ask-form">
+      <label for="text" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Question</label>
+      <input id="text" placeholder="…or type a question, e.g. What is in front of me?" autocomplete="off" maxlength="500">
+      <button id="send" aria-label="Ask">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+      </button>
+    </form>
+    <p id="message" class="t-label muted" role="status"></p>
+
+    <div class="answers-title">
+      <h2 class="t-title">Latest answers</h2>
+      <button id="more" class="t-label" type="button">History →</button>
+    </div>
+    <div id="answers" aria-live="polite"><div class="card empty muted">No questions yet. Hold the button and ask.</div></div>
+  </main>
+</div>
+
+<script>
+const VOICES = { en: "en-US", fr: "fr-FR", ar: "ar-SA" };
+const LANG_LABEL = { en: "EN", fr: "FR", ar: "AR" };
+const CONFIDENCE = { high: ["success", "High confidence"], medium: ["info", "Medium confidence"], low: ["warn", "Not sure"] };
+const SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
+const talk = document.getElementById("talk"), talkLabel = document.getElementById("talk-label");
+const answersEl = document.getElementById("answers"), messageEl = document.getElementById("message");
+let recorder = null, chunks = [], busy = false, historyLimit = 5;
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "text" ? (node.textContent = v) : node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+const pill = (tone, label, lang) => el("span", { class: `pill ${tone}`, text: label, ...(lang ? { lang } : {}) });
+
+function show(text, error = false) { messageEl.textContent = text; messageEl.classList.toggle("error", error); }
+
+function setState(state) {
+  talk.classList.remove("listening", "thinking");
+  if (state !== "idle") talk.classList.add(state);
+  const label = { idle: "Hold to ask", listening: "Listening… release to send", thinking: "Thinking…" }[state];
+  talkLabel.textContent = label;
+  talk.setAttribute("aria-label", label);
+  busy = state === "thinking";
+}
 
 function speak(text, language) {
   if (!("speechSynthesis" in window)) return;
@@ -53,45 +146,71 @@ function speak(text, language) {
   speechSynthesis.speak(utterance);
 }
 
-function render(qa) {
-  const card = document.createElement("div");
-  card.className = "card";
-  card.dir = qa.language === "ar" ? "rtl" : "ltr";
-  const t = qa.timings;
-  const timing = ["stt_ms", "plan_ms", "retrieve_ms", "answer_ms", "total_ms"].filter(k => t[k] !== undefined).map(k => `${k.replace("_ms", "")} ${Math.round(t[k])} ms`).join(" · ");
-  card.innerHTML = `<div class="q"></div><div class="a"></div>
-    <div class="meta">${qa.language} · confidence ${qa.confidence} · ${qa.source} · ${timing}</div>
-    ${qa.rules_applied.length ? `<div class="meta rule">Safety rules applied: ${qa.rules_applied.join(", ")}</div>` : ""}
-    <div class="frames">${qa.frames.map(f => `<a href="${f.image_url}" target="_blank"><img src="${f.image_url}" alt="frame ${f.id}"></a>`).join("")}</div>`;
-  card.querySelector(".q").textContent = qa.question || "(nothing heard)";
-  card.querySelector(".a").textContent = qa.answer;
-  answersEl.prepend(card);
-  speak(qa.answer, qa.language);
+function answerCard(qa) {
+  const rtl = qa.language === "ar";
+  const card = el("article", { class: "card answer", dir: rtl ? "rtl" : "ltr", lang: qa.language });
+  card.append(el("p", { class: "q t-body muted", text: qa.question || "(nothing heard)" }));
+  card.append(el("p", { class: "a t-answer", text: qa.answer }));
+  const [tone, confidence] = CONFIDENCE[qa.confidence] || CONFIDENCE.low;
+  const total = qa.timings.total_ms ? ` · ${(qa.timings.total_ms / 1000).toFixed(1)} s` : "";
+  card.append(el("div", { class: "meta" },
+    pill("", LANG_LABEL[qa.language] || qa.language.toUpperCase()), pill(tone, confidence), pill("", `${qa.source}${total}`)));
+  if (qa.rules_applied.includes("no_safety_claims")) {
+    const note = el("div", { class: "safety t-caption", role: "note" });
+    note.innerHTML = SHIELD;
+    note.append(el("span", { text: "Safety rule applied: Basira never says something is safe." }));
+    card.append(note);
+  }
+  if (qa.frames.length) {
+    card.append(el("div", { class: "frames" }, ...qa.frames.map(f =>
+      el("a", { class: "frame t-caption", href: f.image_url, target: "_blank" },
+        el("img", { src: f.image_url, alt: `Frame ${f.id}`, loading: "lazy" }), el("span", { text: `Frame ${f.id}` })))));
+  }
+  return card;
+}
+
+function render(qa, prepend = true) {
+  answersEl.querySelector(".empty")?.remove();
+  const card = answerCard(qa);
+  prepend ? answersEl.prepend(card) : answersEl.append(card);
+}
+
+async function loadHistory() {
+  try {
+    const items = await (await fetch(`/ask/history?limit=${historyLimit}`)).json();
+    if (!items.length) return;
+    answersEl.replaceChildren();
+    items.forEach(qa => render(qa, false));
+  } catch { /* keep the empty state */ }
 }
 
 async function send(url, options) {
-  show("Thinking…");
+  setState("thinking");
+  show("");
   try {
     const response = await fetch(url, options);
     const body = await response.json();
     if (!response.ok) throw new Error(body.detail || response.statusText);
     render(body);
-    show("");
+    speak(body.answer, body.language);
   } catch (error) {
-    show("Error: " + error.message);
+    show(error.message, true);
+  } finally {
+    setState("idle");
   }
 }
 
-document.getElementById("text-form").addEventListener("submit", event => {
+document.getElementById("ask-form").addEventListener("submit", event => {
   event.preventDefault();
-  const question = document.getElementById("text").value.trim();
-  if (!question) return;
-  document.getElementById("text").value = "";
+  const input = document.getElementById("text");
+  const question = input.value.trim();
+  if (!question || busy) return;
+  input.value = "";
   send("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
 });
 
 async function start() {
-  if (recorder) return;
+  if (recorder || busy) return;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     chunks = [];
@@ -101,31 +220,51 @@ async function start() {
       stream.getTracks().forEach(track => track.stop());
       const blob = new Blob(chunks, { type: recorder.mimeType });
       recorder = null;
-      recordBtn.classList.remove("on");
-      recordBtn.textContent = "🎤 Hold to ask";
       send("/ask/voice", { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob });
     };
     recorder.start();
-    recordBtn.classList.add("on");
-    recordBtn.textContent = "Listening… release to send";
+    setState("listening");
     show("");
   } catch (error) {
-    show("Microphone not available: " + error.message);
+    show("Microphone not available: " + error.message, true);
   }
 }
 function stop() { if (recorder && recorder.state === "recording") recorder.stop(); }
 
-recordBtn.addEventListener("pointerdown", start);
-recordBtn.addEventListener("pointerup", stop);
-recordBtn.addEventListener("pointerleave", stop);
-recordBtn.addEventListener("keydown", e => { if (e.key === " " && !e.repeat) { e.preventDefault(); start(); } });
-recordBtn.addEventListener("keyup", e => { if (e.key === " ") stop(); });
-
-fetch("/ask/status").then(r => r.json()).then(s => {
-  if (!s.enabled) show("The assistant is off.");
-  else if (!s.configured) show("No API key for the answer model yet: add GEMINI_API_KEY to .env and restart the server.");
-  else if (s.speech.enabled && !s.speech.ready) show("Speech model still loading: typed questions work now.");
+talk.addEventListener("pointerdown", e => { e.preventDefault(); start(); });
+talk.addEventListener("pointerup", stop);
+talk.addEventListener("pointerleave", stop);
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !e.repeat && document.activeElement?.id !== "text") { e.preventDefault(); start(); }
 });
+document.addEventListener("keyup", e => { if (e.code === "Space" && document.activeElement?.id !== "text") stop(); });
+document.getElementById("more").addEventListener("click", () => { historyLimit += 10; loadHistory(); });
+
+async function refreshStatus() {
+  const box = document.getElementById("status");
+  const chips = [];
+  try {
+    const [stream, ask] = await Promise.all([fetch("/stream/status").then(r => r.json()), fetch("/ask/status").then(r => r.json())]);
+    chips.push(stream.connected ? pill("live", `Camera live · ${Math.round(stream.fps || 0)} fps`) : pill("", "No camera"));
+    if (!ask.enabled) chips.push(pill("warn", "Assistant off"));
+    else if (!ask.configured) chips.push(pill("warn", "No API key"));
+    else {
+      const speech = ask.speech;
+      chips.push(speech.ready ? pill(speech.device === "cuda" ? "success" : "info", `Speech on ${speech.device === "cuda" ? "GPU" : "CPU"}`) : pill("", "Speech loading"));
+      const model = (ask.model || "").startsWith("gemini") ? "Gemini" : "Claude";
+      chips.push(Object.assign(pill("info", `${model} answers`), { className: "pill info optional" }));
+    }
+  } catch {
+    chips.push(pill("warn", "Server unreachable"));
+  }
+  box.replaceChildren(...chips);
+}
+
+if (matchMedia("(max-width: 640px)").matches) document.getElementById("text").placeholder = "…or type a question";
+
+refreshStatus();
+setInterval(refreshStatus, 5000);
+loadHistory();
 </script>
 </body>
 </html>

@@ -251,7 +251,11 @@ def test_ask_endpoints_and_history():
         assert client.post("/ask/voice", content=b"").status_code == 400
         assert client.post("/ask", json={"question": ""}).status_code == 422
         assert client.get("/ask/status").json()["configured"] is True
-        assert "Basira" in client.get("/ask/test").text
+        page = client.get("/ask/test").text
+        assert "Basira" in page and "/static/basira.css" in page
+        logo = client.get("/static/logo-mark.svg")
+        assert logo.status_code == 200 and logo.headers["content-type"].startswith("image/svg")
+        assert "--accent: #FFC23D" in client.get("/static/basira.css").text
 
 
 def test_ask_without_api_key_explains_what_to_do():
