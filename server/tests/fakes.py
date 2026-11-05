@@ -100,7 +100,9 @@ class FakeEmbedder:
 class FakeModel:
     """Stands in for Claude: returns the given plan and answer, and records what it was shown."""
 
-    def __init__(self, plan=None, answer=None, configured: bool = True, refuse: bool = False, fail_plan: bool = False):
+    def __init__(
+        self, plan=None, answer=None, configured: bool = True, refuse: bool = False, fail_plan: bool = False, fail_answers: int = 0
+    ):
         from app.assistant.llm import DraftAnswer, SearchPlan
 
         self.plan_result = plan or SearchPlan(
@@ -110,6 +112,8 @@ class FakeModel:
         self.configured = configured
         self.refuse = refuse
         self.fail_plan = fail_plan
+        self.fail_answers = fail_answers  # How many answer calls fail (like an upload timeout) before one works
+        self.answer_calls: list[int] = []  # Frames shown on each call
         self.model = "fake"
         self.questions: list[str] = []
         self.evidence = None
@@ -125,8 +129,11 @@ class FakeModel:
         from app.assistant.llm import ModelRefused
 
         self.evidence, self.language = evidence, language
+        self.answer_calls.append(len(evidence))
         if self.refuse:
             raise ModelRefused("refusal")
+        if len(self.answer_calls) <= self.fail_answers:
+            raise TimeoutError("The write operation timed out")
         return self.answer_result
 
 

@@ -5,7 +5,15 @@ from fastapi.testclient import TestClient
 
 from app.assistant.assistant import Assistant
 from app.assistant.llm import DraftAnswer, SearchPlan, describe_age, encode_image
-from app.assistant.safety import CAUTION, NOT_SURE, NOTHING_SEEN, apply_rules, ensure_uncertainty, remove_safety_claims
+from app.assistant.safety import (
+    CAUTION,
+    NOT_SURE,
+    NOTHING_SEEN,
+    SERVICE_DOWN,
+    apply_rules,
+    ensure_uncertainty,
+    remove_safety_claims,
+)
 from app.db.memory import MemoryFrameStore
 from app.main import create_app
 from app.stream.reader import StreamReader
@@ -158,6 +166,25 @@ def test_refusal_becomes_not_sure():
     fill(store, [(now - 1, [], [])])
     record = assistant.ask("What is this?")
     assert record.answer == NOT_SURE["en"] and record.confidence == "low"
+
+
+def test_answer_failure_retries_with_the_best_frame():
+    model = FakeModel(plan=plan(about_now=True), fail_answers=1)
+    store, assistant, now = setup(model)
+    fill(store, [(now - 2, [], []), (now - 1, [], [])])
+    record = assistant.ask("What is in front of me?")
+    assert model.answer_calls == [2, 1]  # First with both frames, then only the best one
+    assert record.answer == "There is a door ahead." and "service_error" not in record.rules_applied
+
+
+def test_answer_service_down_gives_a_spoken_not_sure():
+    model = FakeModel(plan=plan(language="ar", about_now=True), fail_answers=5)
+    store, assistant, now = setup(model)
+    fill(store, [(now - 2, [], []), (now - 1, [], [])])
+    record = assistant.ask("ماذا يوجد أمامي؟")
+    assert record.answer == SERVICE_DOWN["ar"] and record.confidence == "low"
+    assert record.rules_applied == ("service_error",)
+    assert len(model.answer_calls) == 2
 
 
 def test_planner_failure_falls_back_to_newest_frames():

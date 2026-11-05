@@ -52,7 +52,10 @@
   .answer .q, .answer .a { margin: 0; }
   .answer[dir="rtl"] .a { font: 600 22px/36px var(--font-arabic); }
   .answer[dir="rtl"] .q { font-family: var(--font-arabic); }
-  .meta, .frames { display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta, .frames { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .play { margin-inline-start: auto; border: 1px solid var(--line); border-radius: var(--radius-full); background: transparent;
+    color: var(--accent-text); padding: 4px 12px; cursor: pointer; font-family: var(--font); }
+  .play:hover { border-color: var(--accent); }
   .frames { gap: 12px; }
   .safety { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-12);
     background: var(--surface-2); border: 1px solid var(--warn); color: var(--warn); }
@@ -138,13 +141,43 @@ function setState(state) {
   busy = state === "thinking";
 }
 
+// Speaking answers. Three browser quirks handled here:
+// - Chrome drops an utterance that is garbage-collected while speaking, and then stays silent
+//   until reload: keep a reference to the current one.
+// - speak() straight after cancel() is sometimes ignored: wait a moment in between.
+// - With no installed voice for the language the browser says nothing and reports no error:
+//   pick the voice ourselves and tell the user when there is none.
+const LANGUAGE_NAME = { en: "English", fr: "French", ar: "Arabic" };
+let currentUtterance = null;
+
+function voiceFor(language) {
+  const voices = speechSynthesis.getVoices();
+  const prefix = (VOICES[language] || "en-US").slice(0, 2);
+  return voices.find(v => v.lang === VOICES[language]) || voices.find(v => v.lang.toLowerCase().startsWith(prefix)) || null;
+}
+
 function speak(text, language) {
-  if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
+  if (!("speechSynthesis" in window)) { show("This browser can't read answers aloud.", true); return; }
+  const voice = voiceFor(language);
+  if (!voice && speechSynthesis.getVoices().length) {
+    show(`No ${LANGUAGE_NAME[language] || language} voice on this device, so the answer can't be read aloud. ` +
+      "Add one in Windows Settings → Time & language → Speech, or use Microsoft Edge, which has online voices.", true);
+    return;
+  }
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = VOICES[language] || "en-US";
-  speechSynthesis.speak(utterance);
+  if (voice) utterance.voice = voice;
+  utterance.onend = () => { if (currentUtterance === utterance) currentUtterance = null; };
+  utterance.onerror = event => {
+    if (event.error !== "canceled" && event.error !== "interrupted") show(`Couldn't read the answer aloud (${event.error}).`, true);
+  };
+  currentUtterance = utterance;
+  const start = () => { speechSynthesis.resume(); speechSynthesis.speak(utterance); };
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(start, 80); }
+  else start();
 }
+// Voices load asynchronously in Chrome; asking once makes them available before the first answer
+if ("speechSynthesis" in window) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); }
 
 function answerCard(qa) {
   const rtl = qa.language === "ar";
@@ -153,8 +186,13 @@ function answerCard(qa) {
   card.append(el("p", { class: "a t-answer", text: qa.answer }));
   const [tone, confidence] = CONFIDENCE[qa.confidence] || CONFIDENCE.low;
   const total = qa.timings.total_ms ? ` · ${(qa.timings.total_ms / 1000).toFixed(1)} s` : "";
+  const play = el("button", { class: "play t-label", type: "button", "aria-label": "Read this answer aloud", text: "🔊 Play" });
+  play.addEventListener("click", () => speak(qa.answer, qa.language));
   card.append(el("div", { class: "meta" },
-    pill("", LANG_LABEL[qa.language] || qa.language.toUpperCase()), pill(tone, confidence), pill("", `${qa.source}${total}`)));
+    pill("", LANG_LABEL[qa.language] || qa.language.toUpperCase()), pill(tone, confidence), pill("", `${qa.source}${total}`), play));
+  if (qa.rules_applied.includes("service_error")) {
+    card.append(el("div", { class: "safety t-caption", role: "note", text: "Couldn't reach the answer model (slow or no internet). Ask again in a moment." }));
+  }
   if (qa.rules_applied.includes("no_safety_claims")) {
     const note = el("div", { class: "safety t-caption", role: "note" });
     note.innerHTML = SHIELD;

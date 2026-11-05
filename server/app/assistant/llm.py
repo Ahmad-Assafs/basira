@@ -16,7 +16,10 @@ from pydantic import BaseModel, Field
 
 log = logging.getLogger(__name__)
 
-IMAGE_MAX_SIDE = 768  # Enough to read signs; smaller images are faster and cheaper
+# Frames are uploaded with every question, so keep them small: 512 px at quality 70 is ~20 KB per frame
+# (768 px at 85 was ~55 KB and timed out on a slow uplink). OCR text is sent alongside as text anyway.
+IMAGE_MAX_SIDE = 512
+JPEG_QUALITY = 70
 
 
 class SearchPlan(BaseModel):
@@ -67,7 +70,7 @@ def jpeg_bytes(image: np.ndarray) -> bytes:
     scale = IMAGE_MAX_SIDE / max(height, width)
     if scale < 1:
         image = cv2.resize(image, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
-    ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     if not ok:
         raise ValueError("could not encode frame")
     return jpeg.tobytes()
@@ -173,8 +176,9 @@ class GeminiModel:
             from google import genai
             from google.genai import types
 
-            # A spoken answer that takes longer than this is no use; and no silent minutes of retries
-            options = types.HttpOptions(timeout=30_000, retry_options=types.HttpRetryOptions(attempts=2))
+            # Long enough for a slow uplink, short enough that the user isn't left waiting; the
+            # assistant retries with fewer frames itself, so no SDK retries on top
+            options = types.HttpOptions(timeout=45_000, retry_options=types.HttpRetryOptions(attempts=1))
             self._client = genai.Client(api_key=self._api_key, http_options=options)
         return self._client
 
