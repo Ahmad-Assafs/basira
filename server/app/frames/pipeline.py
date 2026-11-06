@@ -7,7 +7,7 @@ then OCR text and detected objects are added by the analyzer.
 import logging
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -20,6 +20,15 @@ from app.frames.selector import Decision, FrameSelector, Reason
 from app.stream.reader import StreamReader
 
 log = logging.getLogger(__name__)
+
+# What the camera sees right now is judged on the frames evaluated in this many seconds
+LIVE_WINDOW_S = 3.0
+
+
+class LiveView:
+    OK = "ok"  # Frames are arriving and usable
+    DARK = "dark"  # Frames are arriving, but most are too dark to see anything
+    OFFLINE = "offline"  # No frames: the phone isn't streaming
 
 
 def process_frame(
@@ -54,8 +63,11 @@ class FrameProcessor:
         enhance_config: EnhanceConfig | None = None,
         sample_fps: float = 5.0,
         on_kept: Callable[[KeptFrame], None] | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._reader = reader
+        self._clock = clock
+        self._recent: deque[tuple[float, str]] = deque(maxlen=64)  # (when evaluated, outcome)
         self.store = store
         self._on_kept = on_kept
         self._selector = selector or FrameSelector()
@@ -93,7 +105,22 @@ class FrameProcessor:
                 "outcomes": dict(self._outcomes),
                 "avg_processing_ms": round(self._total_ms / evaluated, 1) if evaluated else None,
                 "stored": self.store.count(),
+                "live_view": self._live_view_locked(),
             }
+
+    def live_view(self) -> str:
+        """Whether the camera shows something right now. Stored frames can be minutes old (a dark room
+        keeps nothing new), so questions about "now" must not be answered from them alone."""
+        with self._lock:
+            return self._live_view_locked()
+
+    def _live_view_locked(self) -> str:
+        since = self._clock() - LIVE_WINDOW_S
+        recent = [reason for at, reason in self._recent if at >= since]
+        if not recent:
+            return LiveView.OFFLINE
+        dark = sum(1 for reason in recent if reason == Reason.TOO_DARK)
+        return LiveView.DARK if dark * 2 > len(recent) else LiveView.OK
 
     def step(self) -> KeptFrame | None:
         """Processes the reader's latest frame if it is new. Returns the frame if it was kept."""
@@ -109,6 +136,7 @@ class FrameProcessor:
         kept = self.store.add(frame.timestamp, image, metrics, decision.reason, steps) if decision.keep else None
         with self._lock:
             self._outcomes[decision.reason] += 1
+            self._recent.append((self._clock(), decision.reason))
             self._total_ms += elapsed_ms
             if kept and steps:
                 self._enhanced += 1

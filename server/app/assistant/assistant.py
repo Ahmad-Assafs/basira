@@ -17,7 +17,15 @@ from typing import Protocol
 import numpy as np
 
 from app.assistant.llm import DraftAnswer, Evidence, ModelRefused, SearchPlan
-from app.assistant.safety import NOT_SURE, NOTHING_SEEN, SERVICE_DOWN, apply_rules, normalize_language
+from app.assistant.safety import (
+    CAMERA_OFF,
+    NOT_SURE,
+    NOTHING_SEEN,
+    SERVICE_DOWN,
+    TOO_DARK,
+    apply_rules,
+    normalize_language,
+)
 from app.assistant.speech import Transcript
 from app.db.records import FrameQuery, FrameRepository, KeptFrame, QARecord
 
@@ -26,6 +34,8 @@ log = logging.getLogger(__name__)
 # CLIP text-to-image similarity below this is not a real match (matches measured 0.22-0.32, misses <= 0.17)
 MIN_SIMILARITY = 0.2
 NEWEST_FRAMES = 2  # Frames given for "what is in front of me" questions
+# Live views (FrameProcessor.live_view) that can't answer "what is in front of me": (message, rule recorded)
+UNUSABLE_VIEW = {"dark": (TOO_DARK, "too_dark"), "offline": (CAMERA_OFF, "camera_off")}
 
 
 class LanguageModelLike(Protocol):
@@ -71,8 +81,10 @@ class Assistant:
         embedder: Callable[[], TextEmbedderLike | None] = lambda: None,
         max_frames: int = 4,
         clock: Callable[[], float] = time.time,
+        live_view: Callable[[], str] = lambda: "ok",
     ) -> None:
         self._store = store
+        self._live_view = live_view  # "ok", "dark" or "offline" (FrameProcessor.live_view)
         self._model = model
         self._speech = speech
         self._embedder = embedder  # A getter: CLIP may still be loading
@@ -96,6 +108,7 @@ class Assistant:
                 "device": getattr(self._speech, "device", None),
             },
             "search_by_meaning": self._embedder() is not None,
+            "live_view": self._live_view(),
         }
 
     def warm_up(self, wait_until: Callable[[], bool], timeout: float = 600) -> None:
@@ -135,6 +148,14 @@ class Assistant:
         timer.measure("plan", started)
         # Whisper hears the language; Claude reads it from typed text
         language = normalize_language(language_hint if language_hint in ("en", "fr", "ar") else plan.language)
+
+        # About "now" while the camera shows nothing usable: the stored frames are from before,
+        # and describing them as the present would mislead the user
+        live = self._live_view()
+        if plan.about_now and live in UNUSABLE_VIEW:
+            message, rule = UNUSABLE_VIEW[live]
+            timer.measure("total", total_started)
+            return self._save(asked_at, question, language, message[language], "low", [], plan, [rule], timer, source)
 
         started = time.perf_counter()
         evidence = self.retrieve(plan)

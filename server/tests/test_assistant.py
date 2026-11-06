@@ -6,7 +6,9 @@ from fastapi.testclient import TestClient
 from app.assistant.assistant import Assistant
 from app.assistant.llm import DraftAnswer, SearchPlan, describe_age, encode_image
 from app.assistant.safety import (
+    CAMERA_OFF,
     CAUTION,
+    TOO_DARK,
     NOT_SURE,
     NOTHING_SEEN,
     SERVICE_DOWN,
@@ -81,11 +83,32 @@ def test_apply_rules_reports_what_changed():
 # ---------- retrieval and answering ----------
 
 
-def setup(model=None, speech=None, embedder=None, now=None):
+def setup(model=None, speech=None, embedder=None, now=None, live="ok"):
     store = MemoryFrameStore(20)
     now = now or time.time()
-    assistant = Assistant(store, model or FakeModel(), speech, embedder=lambda: embedder, clock=lambda: now)
+    assistant = Assistant(
+        store, model or FakeModel(), speech, embedder=lambda: embedder, clock=lambda: now, live_view=lambda: live
+    )
     return store, assistant, now
+
+
+@pytest.mark.parametrize("live, message, rule", [("dark", TOO_DARK, "too_dark"), ("offline", CAMERA_OFF, "camera_off")])
+def test_question_about_now_with_unusable_camera_does_not_describe_old_frames(live, message, rule):
+    model = FakeModel(plan=plan(language="ar", about_now=True))
+    store, assistant, now = setup(model, live=live)
+    fill(store, [(now - 120, [], [CHAIR])])  # From before the room went dark
+    record = assistant.ask("ماذا يوجد أمامي؟")
+    assert record.answer == message["ar"] and record.confidence == "low"
+    assert record.rules_applied == (rule,) and record.frame_ids == ()
+    assert model.evidence is None  # The old frames were never described
+
+
+def test_question_about_the_past_still_works_in_the_dark():
+    model = FakeModel(plan=plan(object_label="chair"))
+    store, assistant, now = setup(model, live="dark")
+    (chair,) = fill(store, [(now - 120, [], [CHAIR])])
+    assistant.ask("Where did I see a chair?")
+    assert [e.frame_id for e in model.evidence] == [chair]
 
 
 def test_question_about_now_uses_newest_frames():

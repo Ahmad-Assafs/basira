@@ -35,7 +35,7 @@ def build_store() -> FrameRepository:
     return PostgresFrameStore(settings.database_url, ImageFiles(STORAGE_DIR / "frames"))
 
 
-def build_assistant(store: FrameRepository, analyzer: FrameAnalyzer | None) -> Assistant:
+def build_assistant(store: FrameRepository, analyzer: FrameAnalyzer | None, processor: FrameProcessor) -> Assistant:
     from app.assistant.llm import ClaudeModel, GeminiModel
     from app.assistant.speech import SpeechToText
 
@@ -52,7 +52,9 @@ def build_assistant(store: FrameRepository, analyzer: FrameAnalyzer | None) -> A
     def embedder():
         return analyzer.embedder if analyzer and analyzer.embedder_ready else None
 
-    return Assistant(store, model, speech, embedder, max_frames=settings.assistant_max_frames)
+    return Assistant(
+        store, model, speech, embedder, max_frames=settings.assistant_max_frames, live_view=processor.live_view
+    )
 
 
 def create_app(
@@ -73,14 +75,14 @@ def create_app(
     retention = retention or RetentionJob(
         store, settings.frame_retention_minutes, interval_seconds=settings.retention_check_seconds
     )
-    if assistant is None and settings.assistant_enabled:
-        assistant = build_assistant(store, analyzer)
     processor = FrameProcessor(
         reader,
         store,
         sample_fps=settings.frame_sample_fps,
         on_kept=analyzer.submit if analyzer else None,
     )
+    if assistant is None and settings.assistant_enabled:
+        assistant = build_assistant(store, analyzer, processor)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
