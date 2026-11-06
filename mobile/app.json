@@ -1,0 +1,74 @@
+{
+  "expo": {
+    "name": "Basira",
+    "slug": "basira",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B1220",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.ahmadassafs.basira",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Basira streams the camera to your Basira server so it can describe what is in front of you.",
+        "NSMicrophoneUsageDescription": "Basira records your spoken question while you hold the button.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      },
+      "bitcode": false
+    },
+    "android": {
+      "package": "com.ahmadassafs.basira",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1220",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Basira streams the camera to your Basira server so it can describe what is in front of you.",
+          "microphonePermission": "Basira records your spoken question while you hold the button."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Basira records your spoken question while you hold the button."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-dev-client",
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "00e9180b-d27c-4de4-9f1d-0196b1613e53"
+      }
+    }
+  }
+}

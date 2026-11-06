@@ -1,7 +1,7 @@
 from app.db.memory import MemoryFrameStore
 from app.db.records import FrameQuery
 from app.frames.enhance import EnhanceConfig
-from app.frames.pipeline import FrameProcessor, process_frame
+from app.frames.pipeline import FrameProcessor, LiveView, process_frame
 from app.frames.quality import measure
 from app.frames.selector import FrameSelector, Reason, SelectionConfig
 from app.stream.reader import Frame
@@ -95,6 +95,32 @@ def test_processor_skips_frames_it_already_saw_and_counts_outcomes():
     assert stats["evaluated"] == 2
     assert stats["kept"] == 1
     assert stats["outcomes"] == {"kept_new": 1, "blurry": 1}
+
+
+def test_live_view_reports_dark_and_offline():
+    now = [100.0]
+    reader = FakeReader()
+    processor = FrameProcessor(reader, MemoryFrameStore(10), clock=lambda: now[0])
+    assert processor.live_view() == LiveView.OFFLINE  # Nothing received yet
+
+    for i in range(4):
+        reader.frame = Frame(darkened(scene(), 0.05), now[0], i)
+        processor.step()
+    assert processor.live_view() == LiveView.DARK
+
+    reader.frame = Frame(scene(), now[0], 10)
+    processor.step()
+    assert processor.live_view() == LiveView.DARK  # One bright frame among dark ones
+
+    now[0] += 4  # Older outcomes fall out of the window
+    for i in range(11, 14):
+        reader.frame = Frame(scene(i), now[0], i)
+        processor.step()
+    assert processor.live_view() == LiveView.OK
+    assert processor.stats()["live_view"] == LiveView.OK
+
+    now[0] += 10  # The phone stopped streaming
+    assert processor.live_view() == LiveView.OFFLINE
 
 
 def test_store_drops_oldest_when_full():

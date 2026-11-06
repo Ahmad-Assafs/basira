@@ -40,6 +40,19 @@ NOTHING_SEEN = {
     "ar": "لست متأكداً. ليست لدي صورة حديثة للإجابة. وجّه الكاميرا واسأل مرة أخرى.",
 }
 
+# Questions about "now" while the live view is unusable: the stored frames are old, so don't describe them
+TOO_DARK = {
+    "en": "I'm not sure. It's too dark for me to see right now. Try turning on a light or pointing the camera at a brighter area.",
+    "fr": "Je n'en suis pas certain. Il fait trop sombre pour que je voie en ce moment. Allumez une lumière ou orientez la caméra vers un endroit plus éclairé.",
+    "ar": "لست متأكداً. المكان مظلم جداً ولا أستطيع الرؤية الآن. جرّب تشغيل ضوء أو توجيه الكاميرا نحو مكان أكثر إضاءة.",
+}
+
+CAMERA_OFF = {
+    "en": "I'm not sure. I'm not receiving the camera right now. Check that the Basira app is open and the camera is live.",
+    "fr": "Je n'en suis pas certain. Je ne reçois pas la caméra en ce moment. Vérifiez que l'application Basira est ouverte et que la caméra est active.",
+    "ar": "لست متأكداً. لا تصلني صورة الكاميرا الآن. تأكد أن تطبيق بصيرة مفتوح وأن الكاميرا تعمل.",
+}
+
 SERVICE_DOWN = {
     "en": "I'm not sure. I can't reach the answer service right now. Please try again in a moment.",
     "fr": "Je n'en suis pas certain. Le service de réponse est injoignable pour le moment. Réessayez dans un instant.",
