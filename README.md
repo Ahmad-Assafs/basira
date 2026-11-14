@@ -29,7 +29,7 @@ basira/
 ├── mobile/      # React Native (Expo dev build) app: camera streaming, voice input, spoken answers
 ├── dashboard/   # React + Vite web dashboard: live stream, frame timeline, Q&A history
 ├── infra/       # docker-compose: PostgreSQL + pgvector, MediaMTX
-└── docs/        # Architecture, test results, presentation
+└── docs/        # Project overview, test results (docs/results), presentation
 ```
 
 ## Tech stack
