@@ -1,9 +1,9 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { RTCView } from 'react-native-webrtc';
 
-import { askText, askVoice, QA, recentAnswers, serverStatus, ServerStatus } from '../api';
+import { askText, askVoice, QA, recentAnswers, serverStatus, ServerStatus, warningsSince } from '../api';
 import { AnswerCard } from '../components/AnswerCard';
 import { LogoMark } from '../components/Logo';
 import { Pill } from '../components/Pill';
@@ -15,6 +15,7 @@ import { useCameraStream } from '../useCameraStream';
 import { useQuestionRecorder } from '../useQuestionRecorder';
 
 const KEEP_AWAKE_TAG = 'basira-camera';
+const WARNING_POLL_MS = 1000;
 
 // The Figma screen "Ask — Mobile", plus the live camera that streams to the laptop
 export function AskScreen({ settings, onOpenSettings }: { settings: Settings; onOpenSettings: () => void }) {
@@ -35,6 +36,39 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
   const [message, setMessage] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  // Read by the warning poller without restarting it on every change
+  const talkRef = useRef(talk);
+  talkRef.current = talk;
+  const languageRef = useRef<'en' | 'fr' | 'ar'>('en');
+  languageRef.current = answers[0]?.language ?? 'en';
+
+  // Proactive warnings (bonus): speak obstacles the server spots, without being asked
+  useEffect(() => {
+    let alive = true;
+    let after: number | null = null;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const { last_id, warnings } = await warningsSince(base, after);
+        after = last_id;
+        const latest = warnings[warnings.length - 1];
+        // Not while recording a question: the warning would end up in the recording
+        if (alive && latest && talkRef.current !== 'listening') {
+          const text = latest.text[languageRef.current];
+          setMessage(text);
+          speak(text, languageRef.current);
+        }
+      } catch {
+        // Server unreachable: the status pill already says so
+      }
+      if (alive) timer = setTimeout(poll, WARNING_POLL_MS);
+    };
+    poll();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [base]);
 
   useEffect(() => {
     let alive = true;

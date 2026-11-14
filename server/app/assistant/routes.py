@@ -77,6 +77,12 @@ def status(request: Request) -> dict:
     return assistant.status() if assistant else {"enabled": False}
 
 
+@router.get("/warnings")
+def warnings(request: Request, after: int | None = Query(None, ge=0)) -> dict:
+    """Proactive obstacle warnings newer than `after` (each in en/fr/ar). Without `after`: just the latest id."""
+    return request.app.state.warnings.since(after)
+
+
 @router.get("/test", response_class=HTMLResponse, include_in_schema=False)
 def test_page() -> str:
     """A page to ask questions by voice or text from the laptop's browser and hear the answer."""

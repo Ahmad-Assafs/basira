@@ -6,6 +6,7 @@ The Basira phone app (React Native + Expo SDK 58, TypeScript). It turns the phon
 - **Hold-to-talk button**: records the question (`expo-audio`, AAC) and sends it to `POST /ask/voice` (`src/useQuestionRecorder.ts`, `src/api.ts`).
 - **Speaks the answer** with the phone's own voice in the question's language: English, French or Arabic (`expo-speech`).
 - Shows the answer cards, status pills (camera live, server ready) and a **Settings** screen for the laptop's address.
+- **Speaks warnings unasked** when the server spots a close obstacle ("Careful: a person ahead."), in the language of the last answer.
 
 The design follows the Figma file [Basira — Logo & UI](https://www.figma.com/design/CyFBwYwgGuyukCIuvzMKEJ), screen "Ask — Mobile". The tokens are in `src/theme.ts`.
 

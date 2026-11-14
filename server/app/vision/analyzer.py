@@ -9,6 +9,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 import numpy as np
@@ -88,6 +89,7 @@ class FrameAnalyzer:
         self._embedder_error: str | None = None
         self._embedded = 0
         self._total_embed_ms = 0.0
+        self.on_analyzed: Callable[[FrameLike, FrameAnalysis], object] | None = None  # e.g. proactive warnings
 
     @property
     def embedder_ready(self) -> bool:
@@ -194,6 +196,11 @@ class FrameAnalyzer:
                 log.exception("Analysis of frame %s failed", frame.id)
                 continue
             self._store.set_analysis(frame.id, result)
+            if self.on_analyzed:
+                try:
+                    self.on_analyzed(frame, result)
+                except Exception:
+                    log.exception("on_analyzed failed for frame %s", frame.id)
             with self._lock:
                 self._analyzed += 1
                 self._total_ocr_ms += result.ocr_ms

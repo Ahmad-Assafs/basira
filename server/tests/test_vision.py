@@ -76,11 +76,14 @@ def test_store_attaches_analysis():
 def test_analyzer_fills_in_kept_frames():
     store = MemoryFrameStore(5)
     analyzer = FrameAnalyzer(store, FakeTextReader([EXIT, EXIT_AR]), FakeDetector([PERSON]))
+    seen = []
+    analyzer.on_analyzed = lambda frame, result: seen.append((frame.id, result.objects[0].label))
     analyzer.start()
     try:
         frame = add_frame(store)
         analyzer.submit(frame)
         assert wait_until(lambda: store.get(frame.id).analysis is not None)
+        assert wait_until(lambda: seen == [(frame.id, "person")])  # Proactive warnings get every result
         analysis = store.get(frame.id).analysis
         assert [t.text for t in analysis.texts] == ["EXIT", "مخرج"]
         assert analysis.objects[0].label == "person"

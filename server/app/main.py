@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.assistant.assistant import Assistant
 from app.assistant.routes import router as assistant_router
+from app.assistant.warnings import Warnings
 from app.config import STORAGE_DIR, WEIGHTS_DIR, settings
 from app.db.memory import MemoryFrameStore
 from app.db.records import FrameRepository
@@ -83,6 +84,9 @@ def create_app(
     )
     if assistant is None and settings.assistant_enabled:
         assistant = build_assistant(store, analyzer, processor)
+    warnings = Warnings()
+    if analyzer:
+        analyzer.on_analyzed = warnings.check
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -113,6 +117,7 @@ def create_app(
     app.state.analyzer = analyzer
     app.state.retention = retention
     app.state.assistant = assistant
+    app.state.warnings = warnings
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
