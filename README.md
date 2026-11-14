@@ -29,7 +29,7 @@ basira/
 ├── mobile/      # React Native (Expo dev build) app: camera streaming, voice input, spoken answers
 ├── dashboard/   # React + Vite web dashboard: live stream, frame timeline, Q&A history
 ├── infra/       # docker-compose: PostgreSQL + pgvector, MediaMTX
-└── docs/        # Architecture, test results, presentation
+└── docs/        # Project overview, test results (docs/results), presentation
 ```
 
 ## Tech stack
@@ -38,14 +38,14 @@ basira/
 |---|---|
 | Backend | Python 3.12, FastAPI |
 | Streaming | MediaMTX (WebRTC / RTSP / HLS) |
-| Mobile | React Native (Expo), react-native-webrtc, expo-speech |
+| Mobile | React Native (Expo SDK 58, EAS development build), react-native-webrtc (WHIP), expo-audio, expo-speech |
 | Image processing | OpenCV (sharpness, novelty, enhancement) |
-| OCR | EasyOCR (English, Arabic, French) |
-| Object detection | YOLO (ultralytics) |
-| Multimedia database | PostgreSQL + pgvector (CLIP embeddings) |
-| Speech-to-text | faster-whisper |
-| Answers | Vision-language model API |
-| Dashboard | React + Vite, WebSocket |
+| OCR | EasyOCR: Arabic and English models (French is read by the Latin model) |
+| Object detection | YOLO11n (ultralytics), on the GPU |
+| Multimedia database | PostgreSQL + pgvector + pg_trgm; MobileCLIP2-S2 embeddings (512-d, HNSW index) for search by meaning |
+| Speech-to-text | faster-whisper `small` (GPU, CPU fallback) |
+| Answers | Google Gemini `gemini-flash-lite-latest` (free tier); Claude Haiku optional (`VLM_PROVIDER=claude`) |
+| Dashboard | React + Vite (planned) |
 
 ## Ground rules
 
@@ -76,7 +76,7 @@ git push -u origin feature/my-task
 - Git, Python 3.12, Node.js 20+
 - Docker Desktop (WSL 2 engine on Windows)
 - FFmpeg
-- Android Studio + an Android phone on the same Wi-Fi as the laptop
+- An Android phone (7.0+) on the same network as the laptop; a free Expo account for the cloud build (no Android Studio needed)
 
 ### 1. Configuration
 
@@ -106,11 +106,13 @@ uvicorn app.main:app --reload --port 8100
 
 Check http://localhost:8100/stream/status. See [server/README.md](server/README.md) for details.
 
-More setup steps will be added as each part is built.
+### 4. Phone app
+
+Build and install the Android app once, then run it: see [mobile/README.md](mobile/README.md). Start the server with `--host 0.0.0.0` so the phone can reach it.
 
 ## Team
 
 | Member | Responsibilities |
 |---|---|
-| Ahmad Assaf | Image processing, multimedia database, AI assistant |
-| _Teammate_ | Mobile app & streaming, web dashboard |
+| Ahmad Assaf | Streaming and frame selection, image processing, OCR and object detection, multimedia database, voice Q&A and safety rules, mobile app, logo and UI design |
+| _Teammate_ | Web dashboard |

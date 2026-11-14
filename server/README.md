@@ -72,6 +72,7 @@ In scripts on Windows, call `http://127.0.0.1:8100` rather than `localhost`: Pyt
 | POST | `/ask/voice` | **Ask a spoken question**: the recording as the request body (webm, ogg, m4a, wav, mp3). Same response, plus `stt_ms` |
 | GET | `/ask/history?limit=20` | Questions and answers, newest first (stored in `qa_history`) |
 | GET | `/ask/status` | Answer model, API key present, speech model ready and device |
+| GET | `/ask/warnings?after=0` | Proactive warnings (bonus): close obstacles (person, car, chair...) found by YOLO, worded in en/fr/ar; the phone polls it every second and speaks new ones |
 | GET | `/ask/test` | A test page: hold the button to ask by voice (or type), hear the answer |
 | GET | `/frames/stats` | Frames evaluated, kept, enhanced, rejected by reason, stored; average processing time; analysis status (models ready, device, frames analyzed and dropped, average OCR and detection time); old-frame deletion (`retention`) |
 | GET | `/frames/{id}.jpg` | A stored (enhanced) frame |

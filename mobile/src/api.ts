@@ -78,6 +78,14 @@ export async function askText(base: string, question: string): Promise<QA> {
   return parseAnswer(response.status, await response.text());
 }
 
+// Proactive obstacle warning from the server, already worded in each language
+export type ObstacleWarning = { id: number; label: string; position: string; text: Record<'en' | 'fr' | 'ar', string> };
+
+// Without `after`, the server returns only the latest id, so old warnings aren't read out on connect
+export async function warningsSince(base: string, after: number | null): Promise<{ last_id: number; warnings: ObstacleWarning[] }> {
+  return getJson(`${base}/ask/warnings${after === null ? '' : `?after=${after}`}`, 2000);
+}
+
 export async function recentAnswers(base: string, limit = 10): Promise<QA[]> {
   return getJson(`${base}/ask/history?limit=${limit}`);
 }
