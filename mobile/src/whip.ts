@@ -15,6 +15,20 @@ function preferH264(transceiver: { setCodecPreferences: (codecs: any[]) => void 
   }
 }
 
+// WebRTC's default drops the resolution first when bandwidth or CPU is short (we saw 352x640),
+// which makes signs unreadable for OCR. The server samples only 5 frames a second, so give up
+// frame rate instead, and allow enough bitrate for 720p.
+async function keepResolution(sender: RTCRtpSender) {
+  try {
+    const params = sender.getParameters();
+    params.degradationPreference = 'maintain-resolution';
+    params.encodings.forEach(e => (e.maxBitrate = 2_500_000));
+    await sender.setParameters(params);
+  } catch {
+    // Not supported on this device: the stream still works at whatever resolution WebRTC picks
+  }
+}
+
 // MediaMTX's WHIP endpoint doesn't take trickled candidates, so send the offer once they're gathered
 function iceGathered(pc: RTCPeerConnection, timeoutMs = 2500): Promise<void> {
   return new Promise(resolve => {
@@ -40,7 +54,8 @@ export async function publish(stream: MediaStream, whipUrl: string): Promise<Pub
   const pc = new RTCPeerConnection({ iceServers: [] }); // Same Wi-Fi: no STUN/TURN needed
   const track = stream.getVideoTracks()[0];
   if (!track) throw new Error('No camera track');
-  preferH264(pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] }));
+  const transceiver = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+  preferH264(transceiver);
 
   const offer = await pc.createOffer({});
   await pc.setLocalDescription(offer);
@@ -63,6 +78,7 @@ export async function publish(stream: MediaStream, whipUrl: string): Promise<Pub
   }
   const session = resolveLocation(whipUrl, response.headers.get('Location'));
   await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: await response.text() }));
+  await keepResolution(transceiver.sender);
 
   return {
     pc,
