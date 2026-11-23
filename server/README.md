@@ -92,7 +92,7 @@ To test without a phone, publish the FFmpeg test pattern from [infra/README.md](
 
 ## How frame selection works
 
-The stream runs at ~30 fps, but consecutive frames are almost identical. `app/frames/` checks `FRAME_SAMPLE_FPS` frames per second (default 5) and keeps only the useful ones: **sharp, new and informative**.
+The stream runs at ~30 fps, but consecutive frames are almost identical. `app/frames/` checks `FRAME_SAMPLE_FPS` frames per second (default 2) and keeps only the useful ones: **sharp, new and informative**.
 
 For each sampled frame (`pipeline.process_frame`):
 

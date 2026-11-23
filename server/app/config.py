@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # Seconds to wait before reconnecting after the stream drops
     stream_reconnect_delay: float = 2.0
     # How many frames per second are checked for keeping (the stream itself runs at ~30)
-    frame_sample_fps: float = 5.0
+    frame_sample_fps: float = 2.0
     # PostgreSQL connection. Empty: keep frames in memory only (lost on restart)
     database_url: str = ""
     # Frames held when running without a database

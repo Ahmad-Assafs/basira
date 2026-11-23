@@ -33,7 +33,7 @@ export function useCameraStream(whipUrl: string | null) {
         if (!local) {
           local = await mediaDevices.getUserMedia({
             audio: false, // The microphone stays free for questions
-            video: { facingMode: 'environment', width: 1280, height: 720, frameRate: 15 }, // 15 fps: more bits per frame; the server samples 5
+            video: { facingMode: 'environment', width: 1280, height: 720, frameRate: 30 }, // the server samples only 2 of these per second
           });
           setStream(local);
         }
