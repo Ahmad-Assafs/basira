@@ -45,7 +45,7 @@ basira/
 | Multimedia database | PostgreSQL + pgvector + pg_trgm; MobileCLIP2-S2 embeddings (512-d, HNSW index) for search by meaning |
 | Speech-to-text | faster-whisper `small` (GPU, CPU fallback) |
 | Answers | Google Gemini `gemini-flash-lite-latest` (free tier); Claude Haiku optional (`VLM_PROVIDER=claude`) |
-| Dashboard | React + Vite (planned) |
+| Dashboard | React + Vite, GSAP, Lenis, React Bits |
 
 ## Ground rules
 
@@ -106,7 +106,11 @@ uvicorn app.main:app --reload --port 8100
 
 Check http://localhost:8100/stream/status. See [server/README.md](server/README.md) for details.
 
-### 4. Phone app
+### 4. Dashboard
+
+In `dashboard/`: `npm install`, then `npm run dev`, and open http://localhost:5173. See [dashboard/README.md](dashboard/README.md).
+
+### 5. Phone app
 
 Build and install the Android app once, then run it: see [mobile/README.md](mobile/README.md). Start the server with `--host 0.0.0.0` so the phone can reach it.
 
@@ -114,5 +118,5 @@ Build and install the Android app once, then run it: see [mobile/README.md](mobi
 
 | Member | Responsibilities |
 |---|---|
-| Ahmad Assaf | Streaming and frame selection, image processing, OCR and object detection, multimedia database, voice Q&A and safety rules, mobile app, logo and UI design |
-| _Teammate_ | Web dashboard |
+| Ahmad Assaf | Streaming and frame selection, image processing, OCR and object detection, multimedia database, voice Q&A and safety rules, mobile app, web dashboard, logo and UI design |
+| _Teammate_ | User test sessions and test results |

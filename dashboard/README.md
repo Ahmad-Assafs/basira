@@ -1,15 +1,40 @@
 # dashboard
 
-React + Vite web dashboard: live stream, frame timeline, questions and answers history.
+The web dashboard (React + Vite): what Basira sees right now, the frames it remembers, and every question it answered.
 
-## Design
+- **Live**: the phone's camera (MediaMTX's WebRTC player), whether the server can see (ok, too dark, not streaming), the video size, and why each checked frame was kept or skipped.
+- **Memory**: the kept frames on a 30-minute time axis. A frame fades as it nears the left edge, where it is deleted (the "delete old frames" rule). Filter by words on the frame (OCR, Arabic or English), by object, or by meaning ("a red door", MobileCLIP). Click a frame to see the text read and the objects detected, with or without boxes.
+- **Questions**: each question and answer, its language, confidence, the safety rules that changed it, the time it took, and the frames it used (click one to open it in Memory).
 
-Build it from the Figma file **[Basira — Logo & UI](https://www.figma.com/design/CyFBwYwgGuyukCIuvzMKEJ)**:
+It reads the server API every few seconds; nothing is stored in the browser.
 
-- Page **Screens → "Dashboard — Desktop"**: top bar (logo, nav, status pills), live video with status cards, stored-frames timeline with filters, Q&A history table.
-- Page **Screens**, left side: the components to reuse: `Pill` (Neutral / Success / Warn / Info / Live), `Frame thumb`, `Status card`, `Answer card`, `Talk button`, `Ask bar`.
-- Page **Brand**: the logo mark and lockups.
+## Run it
 
-The colors, spacing and type ramp are already in [`server/app/static/basira.css`](../server/app/static/basira.css) (dark by default, light with `prefers-color-scheme`), and the logo is [`server/app/static/logo-mark.svg`](../server/app/static/logo-mark.svg). Import or copy them so the dashboard matches the Ask page.
+The Basira server must be running on port 8100 (see the main README). Then, from `dashboard/`:
 
-The data comes from the server API (http://localhost:8100/docs): `/stream/status`, `/frames/stats`, `/frames`, `/frames/search`, `/frames/{id}.jpg`, `/ask/history`. The live video is MediaMTX's WebRTC player at `http://localhost:8889/live`.
+```bash
+npm install
+```
+```bash
+npm run dev
+```
+
+Open http://localhost:5173. Vite forwards `/frames`, `/stream`, `/ask` and `/static` to the server, so no CORS setup is needed. To use a server on another machine, set `BASIRA_SERVER` first, e.g. `$env:BASIRA_SERVER="http://192.168.10.137:8100"`.
+
+## Built with
+
+- Design tokens, logo and fonts from the Figma file [Basira — Logo & UI](https://www.figma.com/design/CyFBwYwgGuyukCIuvzMKEJ), via `/static/basira.css` (the same file the Ask page uses).
+- [GSAP](https://gsap.com): count-ups, new frames sliding into the memory strip.
+- [Lenis](https://lenis.darkroom.engineering): smooth scrolling, synced with GSAP's ScrollTrigger.
+- [React Bits](https://reactbits.dev) (copied into `src/components/reactbits/`, as React Bits recommends): `SplitText` for the heading, `SpotlightCard` for the frame inspector, `AnimatedContent` for the questions reveal.
+
+All motion is off when the system asks for reduced motion, and Lenis then leaves native scrolling alone.
+
+## Checks
+
+```bash
+npx tsc -b
+```
+```bash
+npm run build
+```
