@@ -1,9 +1,11 @@
 from types import SimpleNamespace
 
+import numpy as np
+
 from fastapi.testclient import TestClient
 
 from app.assistant.safety import remove_safety_claims
-from app.assistant.warnings import NAMES, WHERE, Warnings, warning_text
+from app.assistant.warnings import NAMES, WHERE, Warnings, estimate_distance, warning_text
 from app.db.memory import MemoryFrameStore
 from app.main import create_app
 from app.stream.reader import StreamReader
@@ -21,7 +23,7 @@ def analysis(*objects) -> FrameAnalysis:
 
 
 def frame(frame_id, timestamp):
-    return SimpleNamespace(id=frame_id, timestamp=timestamp)
+    return SimpleNamespace(id=frame_id, timestamp=timestamp, image=np.zeros((720, 1280, 3), np.uint8))
 
 
 def test_close_obstacles_are_announced_biggest_first():
@@ -60,8 +62,26 @@ def test_since_returns_only_newer_warnings():
 def test_warnings_never_claim_safety():
     for label in NAMES:
         for position in WHERE:
-            for lang, text in warning_text(label, position).items():
-                assert remove_safety_claims(text, lang) == (text, False)
+            for distance in (None, 0.6, 2.4):
+                for lang, text in warning_text(label, position, distance).items():
+                    assert remove_safety_claims(text, lang) == (text, False)
+
+
+def test_distance_from_box_height():
+    # 1280 px long side, 66 degree view: focal ~986 px. A 1.7 m person 400 px tall is ~4.2 m away
+    assert round(estimate_distance("person", (500, 100, 700, 500), 1280, 720, 66.0), 1) == 4.2
+    assert estimate_distance("person", (500, 0, 700, 500), 1280, 720, 66.0) is None  # Head cut off
+    assert estimate_distance("person", (500, 100, 700, 720), 1280, 720, 66.0) is None  # Feet cut off
+
+
+def test_distance_is_spoken_in_each_language():
+    assert warning_text("person", "center", 1.6) == {
+        "en": "Careful: a person ahead, about 1.5 metres away.",
+        "fr": "Attention : une personne devant vous, à environ 1,5 mètres.",
+        "ar": "انتبه: شخص أمامك، على بعد حوالي 1.5 متر.",
+    }
+    assert warning_text("chair", "left", 0.7)["en"] == "Careful: a chair on your left, less than a metre away."
+    assert warning_text("chair", "left")["en"] == "Careful: a chair on your left."
 
 
 def test_warnings_endpoint():

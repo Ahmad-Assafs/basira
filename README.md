@@ -39,7 +39,7 @@ basira/
 | Backend | Python 3.12, FastAPI |
 | Streaming | MediaMTX (WebRTC / RTSP / HLS) |
 | Mobile | React Native (Expo SDK 58, EAS development build), react-native-webrtc (WHIP), expo-audio, expo-speech |
-| Image processing | OpenCV (sharpness, novelty, enhancement) |
+| Image processing | OpenCV (sharpness, novelty, enhancement); YuNet face detector, only to pixelate faces |
 | OCR | EasyOCR: Arabic and English models (French is read by the Latin model) |
 | Object detection | YOLO11n (ultralytics), on the GPU |
 | Multimedia database | PostgreSQL + pgvector + pg_trgm; MobileCLIP2-S2 embeddings (512-d, HNSW index) for search by meaning |
@@ -49,7 +49,8 @@ basira/
 
 ## Ground rules
 
-- No face recognition.
+- No face recognition. Faces are pixelated before a frame is stored, so the database, dashboard and answer model never see an identifiable face (`BLUR_FACES`).
+- Obstacle warnings say roughly how far away the obstacle is (from its size in the frame; `CAMERA_FOV_DEGREES` calibrates it), and the phone vibrates once for left, long for ahead, twice for right.
 - Keep only what is needed; old frames are deleted automatically.
 - Test only with people who agree.
 

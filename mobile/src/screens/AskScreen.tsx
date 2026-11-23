@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import { RTCView } from 'react-native-webrtc';
 
 import { askText, askVoice, QA, recentAnswers, serverStatus, ServerStatus, warningsSince } from '../api';
@@ -18,6 +18,14 @@ const KEEP_AWAKE_TAG = 'basira-camera';
 const WARNING_POLL_MS = 1000;
 
 // The Figma screen "Ask — Mobile", plus the live camera that streams to the laptop
+// Where the obstacle is, felt without listening: one short buzz left, one long ahead, two short right
+const BUZZ: Record<string, number[]> = { left: [0, 150], center: [0, 500], right: [0, 150, 120, 150] };
+// Android needs VIBRATE in the manifest (app.json); an APK built before it was added just stays silent
+const canVibrate =
+  Platform.OS === 'android'
+    ? PermissionsAndroid.check('android.permission.VIBRATE' as never).catch(() => false)
+    : Promise.resolve(true);
+
 export function AskScreen({ settings, onOpenSettings }: { settings: Settings; onOpenSettings: () => void }) {
   // The screen must stay on while the camera streams. Not the useKeepAwake hook: on Android its
   // promise rejects ("Call to function 'ExpoKeepAwake…' has been rejected") when the activity is
@@ -57,6 +65,7 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
           const text = latest.text[languageRef.current];
           setMessage(text);
           speak(text, languageRef.current);
+          if (await canVibrate) Vibration.vibrate(BUZZ[latest.position] ?? BUZZ.center);
         }
       } catch {
         // Server unreachable: the status pill already says so

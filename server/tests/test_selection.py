@@ -97,6 +97,31 @@ def test_processor_skips_frames_it_already_saw_and_counts_outcomes():
     assert stats["outcomes"] == {"kept_new": 1, "blurry": 1}
 
 
+def test_processor_stores_the_face_blurred_image_and_counts_faces():
+    store = MemoryFrameStore(5)
+    reader = FakeReader()
+    processor = FrameProcessor(reader, store, blur_faces=lambda image: (image * 0, 2))
+    reader.frame = Frame(scene(1), 0.0, 0)
+
+    kept = processor.step()
+
+    assert kept is not None and not store.image(kept.id).any()
+    assert processor.stats()["faces_blurred"] == 2
+
+
+def test_processor_does_not_store_a_frame_it_could_not_blur():
+    def broken(image):
+        raise RuntimeError("no model")
+
+    store = MemoryFrameStore(5)
+    reader = FakeReader()
+    processor = FrameProcessor(reader, store, blur_faces=broken)
+    reader.frame = Frame(scene(1), 0.0, 0)
+
+    assert processor.step() is None and store.count() == 0
+    assert processor.stats()["kept"] == 1  # Still counted, so the live view stays right
+
+
 def test_live_view_reports_dark_and_offline():
     now = [100.0]
     reader = FakeReader()

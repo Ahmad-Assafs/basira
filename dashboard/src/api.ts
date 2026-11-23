@@ -33,6 +33,7 @@ export type FrameStats = {
   outcomes: Record<string, number>
   stored: number
   live_view: 'ok' | 'dark' | 'offline'
+  faces_blurred: number | null // null: blurring is switched off
   analysis: { ready: boolean; device: string; embeddings: { ready: boolean } } | null
   retention: { enabled: boolean; max_age_minutes: number; deleted: number }
 }
