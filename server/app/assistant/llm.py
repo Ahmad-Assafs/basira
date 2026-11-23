@@ -176,9 +176,10 @@ class GeminiModel:
             from google import genai
             from google.genai import types
 
-            # Long enough for a slow uplink, short enough that the user isn't left waiting; the
-            # assistant retries with fewer frames itself, so no SDK retries on top
-            options = types.HttpOptions(timeout=45_000, retry_options=types.HttpRetryOptions(attempts=1))
+            # Long enough for a slow uplink, short enough that the user isn't left waiting. The SDK retries
+            # only Gemini's "busy" replies (429, 503 high demand), which pass within a second or two
+            retry = types.HttpRetryOptions(attempts=3, initial_delay=1.0, max_delay=4.0, http_status_codes=[429, 503])
+            options = types.HttpOptions(timeout=45_000, retry_options=retry)
             self._client = genai.Client(api_key=self._api_key, http_options=options)
         return self._client
 

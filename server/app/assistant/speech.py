@@ -12,6 +12,7 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
+LANGUAGES = ("en", "fr", "ar")
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,13 @@ class SpeechToText:
     def transcribe(self, audio: bytes) -> Transcript:
         """Any format FFmpeg reads (webm/opus from browsers, m4a/aac from phones, wav, mp3)."""
         self.load()
-        segments, info = self._model.transcribe(decode_audio(audio), beam_size=5, vad_filter=True)
+        samples = decode_audio(audio)
+        segments, info = self._model.transcribe(samples, beam_size=5, vad_filter=True)
+        if info.language not in LANGUAGES:
+            # Basira only speaks English, French and Arabic (French was heard as Portuguese): redo it in the likeliest of the three
+            probs = dict(info.all_language_probs or [])
+            language = max(LANGUAGES, key=lambda code: probs.get(code, 0.0))
+            segments, info = self._model.transcribe(samples, language=language, beam_size=5, vad_filter=True)
         text = " ".join(segment.text.strip() for segment in segments).strip()
         return Transcript(text, info.language, round(info.duration, 2))
 
