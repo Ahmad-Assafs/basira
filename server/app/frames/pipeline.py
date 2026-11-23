@@ -61,7 +61,7 @@ class FrameProcessor:
         store: FrameRepository,
         selector: FrameSelector | None = None,
         enhance_config: EnhanceConfig | None = None,
-        sample_fps: float = 5.0,
+        sample_fps: float = 2.0,
         on_kept: Callable[[KeptFrame], None] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
