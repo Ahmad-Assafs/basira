@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     frame_retention_minutes: float = 30
     retention_check_seconds: float = 60
 
+    # Pixelate every face before a frame is stored (privacy: no identifiable faces are kept)
+    blur_faces: bool = True
+    # Camera field of view along the long side of the frame, for obstacle distances (typical phone: ~66)
+    camera_fov_degrees: float = 66.0
+
     # OCR and object detection on kept frames
     vision_enabled: bool = True
     # "auto" uses the NVIDIA GPU if PyTorch can see one, otherwise the CPU

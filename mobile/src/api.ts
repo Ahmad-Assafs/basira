@@ -79,7 +79,13 @@ export async function askText(base: string, question: string): Promise<QA> {
 }
 
 // Proactive obstacle warning from the server, already worded in each language
-export type ObstacleWarning = { id: number; label: string; position: string; text: Record<'en' | 'fr' | 'ar', string> };
+export type ObstacleWarning = {
+  id: number;
+  label: string;
+  position: 'left' | 'center' | 'right';
+  distance_m: number | null;
+  text: Record<'en' | 'fr' | 'ar', string>;
+};
 
 // Without `after`, the server returns only the latest id, so old warnings aren't read out on connect
 export async function warningsSince(base: string, after: number | null): Promise<{ last_id: number; warnings: ObstacleWarning[] }> {

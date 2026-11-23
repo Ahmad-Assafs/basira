@@ -5,4 +5,5 @@ import os
 # fake analyzer and store to create_app(); database tests use basira_test.
 os.environ.setdefault("VISION_ENABLED", "false")
 os.environ.setdefault("ASSISTANT_ENABLED", "false")
+os.environ.setdefault("BLUR_FACES", "false")  # The face model is tested in test_privacy.py
 os.environ["DATABASE_URL"] = ""

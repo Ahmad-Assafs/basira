@@ -15,6 +15,7 @@ from app.db.memory import MemoryFrameStore
 from app.db.records import FrameRepository
 from app.db.retention import RetentionJob
 from app.frames.pipeline import FrameProcessor
+from app.frames.privacy import FaceBlurrer
 from app.frames.routes import router as frames_router
 from app.stream.reader import StreamReader
 from app.stream.routes import router as stream_router
@@ -81,10 +82,11 @@ def create_app(
         store,
         sample_fps=settings.frame_sample_fps,
         on_kept=analyzer.submit if analyzer else None,
+        blur_faces=FaceBlurrer(WEIGHTS_DIR / "face_detection_yunet_2023mar.onnx") if settings.blur_faces else None,
     )
     if assistant is None and settings.assistant_enabled:
         assistant = build_assistant(store, analyzer, processor)
-    warnings = Warnings()
+    warnings = Warnings(fov_degrees=settings.camera_fov_degrees)
     if analyzer:
         analyzer.on_analyzed = warnings.check
 
