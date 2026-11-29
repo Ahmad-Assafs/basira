@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # Speech to text (faster-whisper): tiny, base, small, medium, large-v3-turbo
     whisper_model: str = "small"
     whisper_device: str = "auto"
+    # Answers spoken by Supertonic 3 on the server (same voice on every phone); off: the phone's own voices
+    server_voice: bool = True
+    voice_name: str = "F1"  # M1-M5 or F1-F5
     # Origins allowed to call the API from a browser (the dashboard dev server)
     cors_origins: list[str] = ["http://localhost:5173"]
 

@@ -44,6 +44,9 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
   const [message, setMessage] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  // Server voice once it has loaded; until then (or if it can't) the phone's own voices
+  const voiceRef = useRef<string | undefined>(undefined);
+  voiceRef.current = status?.voiceReady ? base : undefined;
   // Read by the warning poller without restarting it on every change
   const talkRef = useRef(talk);
   talkRef.current = talk;
@@ -64,7 +67,7 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
         if (alive && latest && talkRef.current !== 'listening') {
           const text = latest.text[languageRef.current];
           setMessage(text);
-          speak(text, languageRef.current);
+          speak(text, languageRef.current, voiceRef.current);
           if (await canVibrate) Vibration.vibrate(BUZZ[latest.position] ?? BUZZ.center);
         }
       } catch {
@@ -97,7 +100,7 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
     try {
       const qa = await request;
       setAnswers(previous => [qa, ...previous.filter(a => a.id !== qa.id)].slice(0, 20));
-      speak(qa.answer, qa.language);
+      speak(qa.answer, qa.language, voiceRef.current);
     } catch (e: any) {
       setMessage(e?.message ?? 'Something went wrong');
       speak("Sorry, I couldn't get an answer. Please try again.", 'en');
@@ -196,7 +199,7 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
       {answers.length === 0 ? (
         <View style={styles.empty}><Text style={[type.body, styles.muted]}>No questions yet. Hold the button and ask.</Text></View>
       ) : (
-        answers.map(qa => <AnswerCard key={qa.id} qa={qa} onPlay={() => speak(qa.answer, qa.language)} />)
+        answers.map(qa => <AnswerCard key={qa.id} qa={qa} onPlay={() => speak(qa.answer, qa.language, voiceRef.current)} />)
       )}
     </ScrollView>
   );

@@ -44,6 +44,7 @@ basira/
 | Object detection | YOLO11n (ultralytics), on the GPU |
 | Multimedia database | PostgreSQL + pgvector + pg_trgm; MobileCLIP2-S2 embeddings (512-d, HNSW index) for search by meaning |
 | Speech-to-text | faster-whisper `small` (GPU, CPU fallback) |
+| Text-to-speech | Supertonic 3 on the server (ONNX, voice `F1`, EN/FR/AR); the phone's own voices if it is not loaded (`SERVER_VOICE=false` turns it off). About 2 s a sentence on the CPU, 0.1–0.3 s on an NVIDIA GPU after `pip uninstall onnxruntime` + `pip install onnxruntime-gpu==1.31.1` |
 | Answers | Google Gemini `gemini-flash-lite-latest` (free tier); Claude Haiku optional (`VLM_PROVIDER=claude`) |
 | Dashboard | React + Vite, GSAP, Lenis, React Bits |
 
