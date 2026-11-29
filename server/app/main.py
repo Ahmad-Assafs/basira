@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.assistant.assistant import Assistant
 from app.assistant.routes import router as assistant_router
+from app.assistant.voice import Voice
 from app.assistant.warnings import Warnings
 from app.config import STORAGE_DIR, WEIGHTS_DIR, settings
 from app.db.memory import MemoryFrameStore
@@ -59,12 +60,20 @@ def build_assistant(store: FrameRepository, analyzer: FrameAnalyzer | None, proc
     )
 
 
+def load_voice(voice: Voice) -> None:
+    try:
+        voice.load()
+    except Exception:  # The phone falls back to its own voices
+        log.exception("Could not load the Supertonic voice")
+
+
 def create_app(
     reader: StreamReader | None = None,
     analyzer: FrameAnalyzer | None = None,
     store: FrameRepository | None = None,
     retention: RetentionJob | None = None,
     assistant: Assistant | None = None,
+    voice: Voice | None = None,
 ) -> FastAPI:
     """Build the app. Tests pass their own reader, analyzer, store and assistant; normally they come from settings."""
     reader = reader or StreamReader(settings.rtsp_url, reconnect_delay=settings.stream_reconnect_delay)
@@ -86,6 +95,8 @@ def create_app(
     )
     if assistant is None and settings.assistant_enabled:
         assistant = build_assistant(store, analyzer, processor)
+    if voice is None and settings.server_voice:
+        voice = Voice(WEIGHTS_DIR / "supertonic", settings.voice_name)
     warnings = Warnings(fov_degrees=settings.camera_fov_degrees)
     if analyzer:
         analyzer.on_analyzed = warnings.check
@@ -105,6 +116,8 @@ def create_app(
                 return stats is None or stats["ready"] or stats["error"] is not None
 
             threading.Thread(target=assistant.warm_up, args=(vision_loaded,), name="speech-loader", daemon=True).start()
+        if voice:
+            threading.Thread(target=load_voice, args=(voice,), name="voice-loader", daemon=True).start()
         yield
         if analyzer:
             analyzer.stop()
@@ -120,6 +133,7 @@ def create_app(
     app.state.retention = retention
     app.state.assistant = assistant
     app.state.warnings = warnings
+    app.state.voice = voice
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

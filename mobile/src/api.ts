@@ -19,6 +19,7 @@ export type ServerStatus = {
   speechReady: boolean;
   configured: boolean;
   liveView: 'ok' | 'dark' | 'offline' | null; // What the server sees right now (null: older server)
+  voiceReady: boolean; // Supertonic loaded: answers are spoken by the server's voice
 };
 
 async function getJson(url: string, timeoutMs = 4000) {
@@ -42,9 +43,10 @@ export async function serverStatus(base: string): Promise<ServerStatus> {
       speechReady: !!ask.speech?.ready,
       configured: !!ask.configured,
       liveView: ask.live_view ?? null,
+      voiceReady: !!ask.voice_ready,
     };
   } catch {
-    return { reachable: false, cameraConnected: false, speechReady: false, configured: false, liveView: null };
+    return { reachable: false, cameraConnected: false, speechReady: false, configured: false, liveView: null, voiceReady: false };
   }
 }
 

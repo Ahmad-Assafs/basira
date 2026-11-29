@@ -1,15 +1,17 @@
+import logging
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from app.assistant.assistant import Assistant, AssistantUnavailable
 from app.db.records import QARecord
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/ask", tags=["assistant"])
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # About 10 minutes of compressed speech
@@ -73,14 +75,31 @@ def history(request: Request, limit: int = Query(20, ge=1, le=200)) -> list[dict
 
 @router.get("/status")
 def status(request: Request) -> dict:
-    assistant = request.app.state.assistant
-    return assistant.status() if assistant else {"enabled": False}
+    assistant, voice = request.app.state.assistant, request.app.state.voice
+    return (assistant.status() if assistant else {"enabled": False}) | {"voice_ready": bool(voice and voice.ready)}
 
 
 @router.get("/warnings")
 def warnings(request: Request, after: int | None = Query(None, ge=0)) -> dict:
     """Proactive obstacle warnings newer than `after` (each in en/fr/ar). Without `after`: just the latest id."""
     return request.app.state.warnings.since(after)
+
+
+@router.get("/speech", response_class=Response, responses={200: {"content": {"audio/wav": {}}}})
+def speech(
+    request: Request,
+    text: str = Query(min_length=1, max_length=1000),
+    lang: str = Query("en", pattern="^(en|fr|ar)$"),
+) -> Response:
+    """The text spoken by the server's voice (Supertonic 3), as a WAV file. 503: use the phone's voice."""
+    voice = request.app.state.voice
+    if voice is None:
+        raise HTTPException(status_code=503, detail="The server voice is off (SERVER_VOICE=false)")
+    try:
+        return Response(voice.wav(text, lang), media_type="audio/wav")
+    except Exception as exc:
+        log.exception("Speaking failed")
+        raise HTTPException(status_code=503, detail="The server voice is not available") from exc
 
 
 @router.get("/test", response_class=HTMLResponse, include_in_schema=False)
