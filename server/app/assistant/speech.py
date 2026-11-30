@@ -13,6 +13,7 @@ log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 LANGUAGES = ("en", "fr", "ar")
+SURE = 0.9  # Below this language probability, the clip is checked in the two likeliest languages
 
 
 @dataclass(frozen=True)
@@ -68,13 +69,31 @@ class SpeechToText:
         self.load()
         samples = decode_audio(audio)
         segments, info = self._model.transcribe(samples, beam_size=5, vad_filter=True)
-        if info.language not in LANGUAGES:
-            # Basira only speaks English, French and Arabic (French was heard as Portuguese): redo it in the likeliest of the three
-            probs = dict(info.all_language_probs or [])
-            language = max(LANGUAGES, key=lambda code: probs.get(code, 0.0))
-            segments, info = self._model.transcribe(samples, language=language, beam_size=5, vad_filter=True)
         text = " ".join(segment.text.strip() for segment in segments).strip()
-        return Transcript(text, info.language, round(info.duration, 2))
+        if info.language in LANGUAGES and info.language_probability >= SURE and script_matches(text, info.language):
+            return Transcript(text, info.language, round(info.duration, 2))
+        # Unsure: an English question in an Arabic accent came out as Arabic ("هل can I walk through the door"),
+        # French as Portuguese. Redo it in the two likeliest of Basira's languages and keep the one Whisper is surest of
+        probs = dict(info.all_language_probs or [])
+        candidates = sorted(LANGUAGES, key=lambda code: -probs.get(code, 0.0))[:2]
+        log.info("Language unsure (%s %.2f): trying %s", info.language, info.language_probability, candidates)
+        score, text, language = max(self._transcribe_in(samples, code) for code in candidates)
+        return Transcript(text, language, round(info.duration, 2))
+
+    def _transcribe_in(self, samples: np.ndarray, language: str) -> tuple[float, str, str]:
+        """(mean log-probability, text, language) of the clip transcribed in that language."""
+        segments = list(self._model.transcribe(samples, language=language, beam_size=5, vad_filter=True)[0])
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+        if not segments or not script_matches(text, language):
+            return float("-inf"), text, language
+        return sum(segment.avg_logprob for segment in segments) / len(segments), text, language
+
+
+def script_matches(text: str, language: str) -> bool:
+    """Arabic answers are written in Arabic letters, English and French in Latin ones."""
+    arabic = sum("؀" <= ch <= "ۿ" for ch in text)
+    latin = sum(ch.isascii() and ch.isalpha() for ch in text)
+    return arabic >= latin if language == "ar" else latin >= arabic
 
 
 def add_cuda12_libraries() -> list[str]:
