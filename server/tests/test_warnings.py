@@ -26,13 +26,17 @@ def frame(frame_id, timestamp):
     return SimpleNamespace(id=frame_id, timestamp=timestamp, image=np.zeros((720, 1280, 3), np.uint8))
 
 
-def test_close_obstacles_are_announced_biggest_first():
+def test_the_closest_obstacle_is_the_newest_warning():
+    # The phone speaks and buzzes for the newest warning: that must be the closest obstacle, not the smallest
     now = [100.0]
     warnings = Warnings(clock=lambda: now[0])
     new = warnings.check(frame(1, 100.0), analysis(PERSON, CAR_LEFT, CHAIR, FAINT_PERSON, CUP))
-    assert [(w.label, w.position) for w in new] == [("car", "left"), ("person", "center")]  # Chair too small
-    assert new[0].text == {"en": "Careful: a car on your left.", "fr": "Attention : une voiture à votre gauche.",
-                           "ar": "انتبه: سيارة على يسارك."}
+    assert [(w.label, w.position) for w in new] == [("person", "center"), ("car", "left")]  # Chair too small
+    assert new[-1].id > new[0].id
+    # The car's box starts at the top edge: cut off, so only "less than" (1.5 m x 986 px / 400 px = 3.7, up to 4)
+    assert new[-1].text == {"en": "Careful: a car on your left, less than 4 metres away.",
+                            "fr": "Attention : une voiture à votre gauche, à moins de 4 mètres.",
+                            "ar": "انتبه: سيارة على يسارك، على بعد أقل من 4 متر."}
 
 
 def test_same_obstacle_is_not_repeated_until_later():
@@ -62,16 +66,26 @@ def test_since_returns_only_newer_warnings():
 def test_warnings_never_claim_safety():
     for label in NAMES:
         for position in WHERE:
-            for distance in (None, 0.6, 2.4):
-                for lang, text in warning_text(label, position, distance).items():
+            for distance, at_most in ((None, False), (0.6, False), (2.4, False), (2.4, True)):
+                for lang, text in warning_text(label, position, distance, at_most).items():
                     assert remove_safety_claims(text, lang) == (text, False)
 
 
 def test_distance_from_box_height():
     # 1280 px long side, 66 degree view: focal ~986 px. A 1.7 m person 400 px tall is ~4.2 m away
-    assert round(estimate_distance("person", (500, 100, 700, 500), 1280, 720, 66.0), 1) == 4.2
-    assert estimate_distance("person", (500, 0, 700, 500), 1280, 720, 66.0) is None  # Head cut off
-    assert estimate_distance("person", (500, 100, 700, 720), 1280, 720, 66.0) is None  # Feet cut off
+    distance, at_most = estimate_distance("person", (500, 100, 700, 500), 1280, 720, 66.0)
+    assert (round(distance, 1), at_most) == (4.2, False)
+    # Head or feet cut off, as when someone is close: still a distance, but only an upper limit
+    assert estimate_distance("person", (500, 0, 700, 500), 1280, 720, 66.0)[1] is True
+    assert estimate_distance("person", (500, 100, 700, 720), 1280, 720, 66.0)[1] is True
+
+
+def test_a_close_cut_off_person_still_gets_a_distance():
+    warnings = Warnings(clock=lambda: 100.0)
+    # Fills the frame from top to bottom (720 px tall): at most 1.7 x 986 / 720 = 2.3 m, rounded up to 2.5
+    close = DetectedObject("person", 0.9, (400, 0, 900, 720), "center", 0.5)
+    text = warnings.check(frame(1, 100.0), analysis(close))[0].text["en"]
+    assert text == "Careful: a person ahead, less than 2.5 metres away."
 
 
 def test_distance_is_spoken_in_each_language():
@@ -82,6 +96,8 @@ def test_distance_is_spoken_in_each_language():
     }
     assert warning_text("chair", "left", 0.7)["en"] == "Careful: a chair on your left, less than a metre away."
     assert warning_text("chair", "left")["en"] == "Careful: a chair on your left."
+    text = warning_text("person", "right", 0.8, at_most=True)["en"]
+    assert text == "Careful: a person on your right, less than a metre away."
 
 
 def test_warnings_endpoint():

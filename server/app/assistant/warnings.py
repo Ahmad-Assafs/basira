@@ -44,22 +44,26 @@ HEIGHT_M = {
     "person": 1.7, "bicycle": 1.0, "motorcycle": 1.1, "car": 1.5, "bus": 3.0, "truck": 3.0,
     "dog": 0.5, "chair": 0.9, "bench": 0.8, "dining table": 0.75, "fire hydrant": 0.7,
 }
-EDGE_PX = 3  # A box this close to the top or bottom is cut off: its height says nothing about distance
+EDGE_PX = 3  # A box this close to the top or bottom is cut off by the frame
 DISTANCE = {
-    "en": ("less than a metre away", "about {d} metres away"),
-    "fr": ("à moins d'un mètre", "à environ {d} mètres"),
-    "ar": ("على بعد أقل من متر", "على بعد حوالي {d} متر"),
+    "en": ("less than a metre away", "about {d} metres away", "less than {d} metres away"),
+    "fr": ("à moins d'un mètre", "à environ {d} mètres", "à moins de {d} mètres"),
+    "ar": ("على بعد أقل من متر", "على بعد حوالي {d} متر", "على بعد أقل من {d} متر"),
 }
 
 
-def estimate_distance(label: str, box: tuple[int, int, int, int], width: int, height: int, fov_degrees: float) -> float | None:
-    """Rough distance in metres, or None when the box is cut off by the frame. fov_degrees is the
-    camera's field of view along the frame's long side."""
+def estimate_distance(
+    label: str, box: tuple[int, int, int, int], width: int, height: int, fov_degrees: float
+) -> tuple[float, bool] | None:
+    """Rough distance in metres, and whether it is only an upper limit: a box cut off at the top or bottom
+    (head or feet out of the frame, as when someone is close) shows less than the whole obstacle, which is
+    then closer than its visible height says. fov_degrees is the camera's view along the frame's long side."""
     top, bottom = box[1], box[3]
-    if top <= EDGE_PX or bottom >= height - EDGE_PX or bottom <= top:
+    if bottom <= top:
         return None
     focal_px = max(width, height) / 2 / math.tan(math.radians(fov_degrees) / 2)
-    return HEIGHT_M[label] * focal_px / (bottom - top)
+    cut_off = top <= EDGE_PX or bottom >= height - EDGE_PX
+    return HEIGHT_M[label] * focal_px / (bottom - top), cut_off
 
 
 @dataclass(frozen=True)
@@ -69,19 +73,23 @@ class ObstacleWarning:
     frame_id: int
     label: str
     position: str
-    distance_m: float | None  # Rough; None when the obstacle is cut off by the frame
+    distance_m: float | None  # Rough; with distance_at_most, the obstacle is closer than this
+    distance_at_most: bool
     text: dict[str, str]  # Language -> what to say
 
 
-def warning_text(label: str, position: str, distance_m: float | None = None) -> dict[str, str]:
+def warning_text(label: str, position: str, distance_m: float | None = None, at_most: bool = False) -> dict[str, str]:
+    # Half metres; an upper limit is rounded up, so "less than" stays true
+    rounded = None if distance_m is None else (math.ceil if at_most else round)(distance_m * 2) / 2
     text = {}
     for lang in TEMPLATE:
         where = WHERE[position][lang]
-        if distance_m is not None:
-            near, about = DISTANCE[lang]
-            # Half metres; French writes 1,5
-            d = f"{round(distance_m * 2) / 2:g}".replace(".", "," if lang == "fr" else ".")
-            where += ("، " if lang == "ar" else ", ") + (near if distance_m < 1 else about.format(d=d))
+        if rounded is not None:
+            near, about, less_than = DISTANCE[lang]
+            d = f"{rounded:g}".replace(".", "," if lang == "fr" else ".")  # French writes 1,5
+            close = rounded <= 1 if at_most else distance_m < 1
+            phrase = near if close else (less_than if at_most else about).format(d=d)
+            where += ("، " if lang == "ar" else ", ") + phrase
         text[lang] = TEMPLATE[lang].format(name=NAMES[label][lang], where=where)
     return text
 
@@ -108,16 +116,16 @@ class Warnings:
         height, width = frame.image.shape[:2]
         new = []
         with self._lock:
-            # Biggest first: the closest obstacle is announced first
-            for obj in sorted(close, key=lambda o: o.area, reverse=True):
+            # Closest (biggest) last: it gets the newest id, and the phone speaks and buzzes for the newest warning
+            for obj in sorted(close, key=lambda o: o.area):
                 key = (obj.label, obj.position)
                 if now - self._last_said.get(key, float("-inf")) < REPEAT_AFTER_S:
                     continue
                 self._last_said[key] = now
-                distance = estimate_distance(obj.label, obj.box, width, height, self._fov)
+                distance, at_most = estimate_distance(obj.label, obj.box, width, height, self._fov) or (None, False)
                 warning = ObstacleWarning(
-                    self._next_id, now, frame.id, obj.label, obj.position, distance,
-                    warning_text(obj.label, obj.position, distance),
+                    self._next_id, now, frame.id, obj.label, obj.position, distance, at_most,
+                    warning_text(obj.label, obj.position, distance, at_most),
                 )
                 self._next_id += 1
                 self._recent.append(warning)
