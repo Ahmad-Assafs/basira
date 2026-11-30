@@ -5,7 +5,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from app.assistant.safety import remove_safety_claims
-from app.assistant.warnings import NAMES, WHERE, Warnings, estimate_distance, warning_text
+from app.assistant.warnings import CARD_NOTICE, NAMES, WHERE, Warnings, estimate_distance, warning_text
 from app.db.memory import MemoryFrameStore
 from app.main import create_app
 from app.stream.reader import StreamReader
@@ -105,3 +105,20 @@ def test_warnings_endpoint():
     client = TestClient(create_app(reader, analyzer=None, store=MemoryFrameStore(5)))
     assert client.get("/ask/warnings").json() == {"last_id": 0, "warnings": []}
     assert client.get("/ask/warnings?after=0").status_code == 200
+
+
+def test_a_seen_card_is_told_once_every_30_seconds():
+    now = [100.0]
+    warnings = Warnings(clock=lambda: now[0])
+    notice = warnings.card_seen()
+    assert (notice.label, notice.text["en"]) == ("card", "I can see a bank card or an ID. I hid its details to protect your privacy.")
+    now[0] = 120.0
+    assert warnings.card_seen() is None
+    now[0] = 131.0
+    assert warnings.card_seen() is not None
+    assert [w["label"] for w in warnings.since(0)["warnings"]] == ["card", "card"]
+
+
+def test_the_card_notice_never_claims_safety():
+    for lang, text in CARD_NOTICE.items():
+        assert remove_safety_claims(text, lang) == (text, False)

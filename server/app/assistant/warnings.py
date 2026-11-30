@@ -44,6 +44,14 @@ HEIGHT_M = {
     "person": 1.7, "bicycle": 1.0, "motorcycle": 1.1, "car": 1.5, "bus": 3.0, "truck": 3.0,
     "dog": 0.5, "chair": 0.9, "bench": 0.8, "dining table": 0.75, "fire hydrant": 0.7,
 }
+# Said when a bank card or ID is seen; it was pixelated before storing, so nothing on it can be read out
+CARD_NOTICE = {
+    "en": "I can see a bank card or an ID. I hid its details to protect your privacy.",
+    "fr": "Je vois une carte bancaire ou une pièce d'identité. J'ai masqué ses informations pour protéger votre vie privée.",
+    "ar": "أرى بطاقة مصرفية أو بطاقة هوية. أخفيت تفاصيلها لحماية خصوصيتك.",
+}
+CARD_REPEAT_AFTER_S = 30.0  # Holding a card up for a while should not repeat the notice every frame
+
 EDGE_PX = 3  # A box this close to the top or bottom is cut off by the frame
 DISTANCE = {
     "en": ("less than a metre away", "about {d} metres away", "less than {d} metres away"),
@@ -70,8 +78,8 @@ def estimate_distance(
 class ObstacleWarning:
     id: int
     at: float
-    frame_id: int
-    label: str
+    frame_id: int | None  # None for the card notice
+    label: str  # An obstacle, or "card" for the card notice
     position: str
     distance_m: float | None  # Rough; with distance_at_most, the obstacle is closer than this
     distance_at_most: bool
@@ -131,6 +139,18 @@ class Warnings:
                 self._recent.append(warning)
                 new.append(warning)
         return new
+
+    def card_seen(self) -> ObstacleWarning | None:
+        """Called when a bank card or ID was hidden in a frame: tells the user, at most every 30 s."""
+        now = self._clock()
+        with self._lock:
+            if now - self._last_said.get(("card", "center"), float("-inf")) < CARD_REPEAT_AFTER_S:
+                return None
+            self._last_said[("card", "center")] = now
+            notice = ObstacleWarning(self._next_id, now, None, "card", "center", None, False, dict(CARD_NOTICE))
+            self._next_id += 1
+            self._recent.append(notice)
+            return notice
 
     def since(self, after: int | None) -> dict:
         """Warnings newer than `after`. Without `after`, only the latest id, so a phone that just

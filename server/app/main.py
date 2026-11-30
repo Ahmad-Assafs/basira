@@ -86,6 +86,7 @@ def create_app(
     retention = retention or RetentionJob(
         store, settings.frame_retention_minutes, interval_seconds=settings.retention_check_seconds
     )
+    warnings = Warnings(fov_degrees=settings.camera_fov_degrees)
     processor = FrameProcessor(
         reader,
         store,
@@ -93,7 +94,9 @@ def create_app(
         on_kept=analyzer.submit if analyzer else None,
         blur_faces=FaceBlurrer(WEIGHTS_DIR / "face_detection_yunet_2023mar.onnx") if settings.blur_faces else None,
         blur_sensitive=SensitiveTextBlurrer(
-            analyzer.text_reader, CardFinder(lambda: analyzer.embedder if analyzer.embedder_ready else None)
+            analyzer.text_reader,
+            CardFinder(lambda: analyzer.embedder if analyzer.embedder_ready else None),
+            on_found=warnings.card_seen,
         ) if settings.blur_sensitive and analyzer else None,
     )
     if settings.blur_sensitive and not analyzer:
@@ -102,7 +105,6 @@ def create_app(
         assistant = build_assistant(store, analyzer, processor)
     if voice is None and settings.server_voice:
         voice = Voice(WEIGHTS_DIR / "supertonic", settings.voice_name)
-    warnings = Warnings(fov_degrees=settings.camera_fov_degrees)
     if analyzer:
         analyzer.on_analyzed = warnings.check
 
