@@ -70,7 +70,7 @@ class FrameAnalyzer:
         embedder: EmbedderLike | None = None,
     ) -> None:
         self._store = store
-        self._text_reader = text_reader
+        self.text_reader = text_reader
         self._detector = detector
         self.embedder = embedder
         self.device = device
@@ -170,7 +170,7 @@ class FrameAnalyzer:
     def _run(self) -> None:
         started = time.perf_counter()
         try:
-            self._text_reader.load()
+            self.text_reader.load()
             self._detector.load()
         except Exception as exc:
             log.exception("Could not load vision models")
@@ -191,7 +191,7 @@ class FrameAnalyzer:
             except queue.Empty:
                 continue
             try:
-                result = analyze(frame.image, self._text_reader, self._detector)
+                result = analyze(frame.image, self.text_reader, self._detector)
             except Exception:
                 log.exception("Analysis of frame %s failed", frame.id)
                 continue

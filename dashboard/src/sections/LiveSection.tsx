@@ -100,6 +100,9 @@ export function LiveSection({ stream, stats }: { stream: StreamStatus | null; st
           <li>No face recognition. {stats?.faces_blurred != null
             ? `Faces are pixelated before a frame is stored (${stats.faces_blurred.toLocaleString()} so far).`
             : 'Face blurring is off.'}</li>
+          {stats?.sensitive_blurred != null && (
+            <li>Bank cards and IDs are pixelated too ({stats.sensitive_blurred.toLocaleString()} text lines so far).</li>
+          )}
           <li>Frames are deleted after {stats?.retention.max_age_minutes ?? 30} minutes.</li>
           <li>Tested only with people who agreed.</li>
         </ul>
