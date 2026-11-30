@@ -85,10 +85,11 @@ class TextItemLike(Protocol):
 
 class TextReaderLike(Protocol):
     def read(self, image: np.ndarray) -> list: ...
+    def remember(self, image: np.ndarray, items: list) -> None: ...
 
 
 class EmbedderLike(Protocol):
-    def embed_image(self, image: np.ndarray) -> np.ndarray: ...
+    def embed_images(self, images: list[np.ndarray]) -> np.ndarray: ...
     def embed_text(self, text: str) -> np.ndarray: ...
 
 
@@ -117,13 +118,11 @@ class CardFinder:
             return []
         if self._prompts is None:
             self._prompts = np.stack([embedder.embed_text(f"a photo of {p}") for p in CARD_PROMPTS + OTHER_PROMPTS])
-        found = []
-        for x, y, w, h in tiles(*image.shape[:2]):
-            logits = 100 * self._prompts @ embedder.embed_image(image[y : y + h, x : x + w])
-            chances = np.exp(logits - logits.max())
-            if chances[: len(CARD_PROMPTS)].sum() / chances.sum() >= MIN_CARD_SCORE:
-                found.append((x, y, w, h))
-        return found
+        boxes = tiles(*image.shape[:2])
+        logits = 100 * embedder.embed_images([image[y : y + h, x : x + w] for x, y, w, h in boxes]) @ self._prompts.T
+        chances = np.exp(logits - logits.max(axis=1, keepdims=True))
+        card_share = chances[:, : len(CARD_PROMPTS)].sum(axis=1) / chances.sum(axis=1)
+        return [box for box, share in zip(boxes, card_share) if share >= MIN_CARD_SCORE]
 
 
 def tiles(height: int, width: int) -> list[tuple[int, int, int, int]]:
@@ -155,17 +154,35 @@ class SensitiveTextBlurrer:
     dates too, not only the number); one OCR can't read is found by its look (CardFinder) and pixelated whole.
     The ID photo is a face, which FaceBlurrer already hides."""
 
-    def __init__(self, text_reader: TextReaderLike, find_cards: Callable[[np.ndarray], list] | None = None) -> None:
+    def __init__(
+        self,
+        text_reader: TextReaderLike,
+        find_cards: Callable[[np.ndarray], list] | None = None,
+        on_found: Callable[[], object] | None = None,
+    ) -> None:
         self.text_reader = text_reader
         self.find_cards = find_cards
+        self.on_found = on_found  # Tells the user a card or ID was seen (and hidden)
 
     def __call__(self, image: np.ndarray) -> tuple[np.ndarray, int]:
         """The image with cards and IDs pixelated, and how many areas were hidden."""
         items = self.text_reader.read(image)
-        text = [(x1, y1, x2 - x1, y2 - y1) for x1, y1, x2, y2 in (item.box for item in items)] if is_sensitive_document(items) else []
+        document = is_sensitive_document(items)
+        text = [(x1, y1, x2 - x1, y2 - y1) for x1, y1, x2, y2 in (item.box for item in items)] if document else []
         cards = self.find_cards(image) if self.find_cards else []
         if text:
             image = pixelate(image, text)
         if cards:
             image = pixelate(image, cards, margin=0)
+        # The analyzer reads this same image next: hand it the text already read, minus what was just hidden
+        kept = [] if document else [item for item in items if not any(overlaps(item.box, card) for card in cards)]
+        self.text_reader.remember(image, kept)
+        if (text or cards) and self.on_found:
+            self.on_found()
         return image, len(text) + len(cards)
+
+
+def overlaps(box: tuple[int, int, int, int], tile: tuple[int, int, int, int]) -> bool:
+    """box is x1, y1, x2, y2; tile is x, y, w, h."""
+    x, y, w, h = tile
+    return box[0] < x + w and box[2] > x and box[1] < y + h and box[3] > y

@@ -79,6 +79,18 @@ class ClipEmbedder:
             features = self._model.encode_image(pixels)
         return normalize(features.cpu().numpy())
 
+    def embed_images(self, images: list[np.ndarray]) -> np.ndarray:
+        """One row per image, in one pass: much faster than one call each (the card check sends 15 tiles)."""
+        import torch
+        from PIL import Image
+
+        self.load()
+        rgbs = [Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)) for image in images]
+        with self._lock, torch.no_grad():
+            pixels = torch.stack([self._preprocess(rgb) for rgb in rgbs]).to(self.device)
+            features = self._model.encode_image(pixels).cpu().numpy()
+        return features / np.linalg.norm(features, axis=1, keepdims=True)
+
     def embed_text(self, text: str) -> np.ndarray:
         import torch
 
