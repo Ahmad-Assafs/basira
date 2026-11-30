@@ -34,7 +34,7 @@ export type FrameStats = {
   stored: number
   live_view: 'ok' | 'dark' | 'offline'
   faces_blurred: number | null // null: blurring is switched off
-  sensitive_blurred: number | null // Text lines hidden on bank cards and IDs; null: switched off
+  sensitive_blurred: number | null // Areas hidden on bank cards and IDs; null: switched off
   analysis: { ready: boolean; device: string; embeddings: { ready: boolean } } | null
   retention: { enabled: boolean; max_age_minutes: number; deleted: number }
 }

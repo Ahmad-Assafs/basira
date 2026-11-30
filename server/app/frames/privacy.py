@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
@@ -21,13 +22,13 @@ MARGIN = 0.25  # Grow each box by this much per side: hair and ears identify peo
 BLOCKS = 8  # A face becomes at most 8x8 coloured squares
 
 
-def pixelate(image: np.ndarray, boxes: list[tuple[int, int, int, int]]) -> np.ndarray:
-    """Pixelates each (x, y, w, h) box, grown by MARGIN and clipped to the image. Returns a copy."""
+def pixelate(image: np.ndarray, boxes: list[tuple[int, int, int, int]], margin: float = MARGIN) -> np.ndarray:
+    """Pixelates each (x, y, w, h) box, grown by `margin` per side and clipped to the image. Returns a copy."""
     out = image.copy()
     height, width = image.shape[:2]
     for x, y, w, h in boxes:
-        x1, y1 = max(0, int(x - w * MARGIN)), max(0, int(y - h * MARGIN))
-        x2, y2 = min(width, int(x + w * (1 + MARGIN))), min(height, int(y + h * (1 + MARGIN)))
+        x1, y1 = max(0, int(x - w * margin)), max(0, int(y - h * margin))
+        x2, y2 = min(width, int(x + w * (1 + margin))), min(height, int(y + h * (1 + margin)))
         if x2 <= x1 or y2 <= y1:
             continue
         face = out[y1:y2, x1:x2]
@@ -86,6 +87,55 @@ class TextReaderLike(Protocol):
     def read(self, image: np.ndarray) -> list: ...
 
 
+class EmbedderLike(Protocol):
+    def embed_image(self, image: np.ndarray) -> np.ndarray: ...
+    def embed_text(self, text: str) -> np.ndarray: ...
+
+
+# CLIP compares each tile of the frame with these; a tile is a card when the card prompts win
+CARD_PROMPTS = ("a credit card", "a bank card held in a hand", "an ID card", "a passport", "a driving licence")
+OTHER_PROMPTS = (
+    "a phone", "a room", "a person", "a face", "a wall", "a bed", "a pillow", "a keyboard", "a computer screen",
+    "a book", "furniture", "a door", "a hand", "a shirt", "a table", "a window", "a bottle", "a box", "a sign",
+    "a ceiling", "a floor", "clothes", "a blanket",
+)
+MIN_CARD_SCORE = 0.5  # Measured: a held bank card 0.99998; 143 ordinary frames all below 0.3 except one blurry keyboard (0.74)
+
+
+class CardFinder:
+    """Finds bank cards and IDs that OCR can't read (small, tilted, blurry, embossed digits) by how they look:
+    CLIP compares overlapping tiles of the frame with "a photo of a credit card" and with everyday things."""
+
+    def __init__(self, embedder: Callable[[], EmbedderLike | None]) -> None:
+        self.embedder = embedder  # None while CLIP is still loading
+        self._prompts: np.ndarray | None = None
+
+    def __call__(self, image: np.ndarray) -> list[tuple[int, int, int, int]]:
+        """(x, y, w, h) of every tile that shows a card."""
+        embedder = self.embedder()
+        if embedder is None:  # shortcut: for the few seconds CLIP takes to load, cards are only found by their text
+            return []
+        if self._prompts is None:
+            self._prompts = np.stack([embedder.embed_text(f"a photo of {p}") for p in CARD_PROMPTS + OTHER_PROMPTS])
+        found = []
+        for x, y, w, h in tiles(*image.shape[:2]):
+            logits = 100 * self._prompts @ embedder.embed_image(image[y : y + h, x : x + w])
+            chances = np.exp(logits - logits.max())
+            if chances[: len(CARD_PROMPTS)].sum() / chances.sum() >= MIN_CARD_SCORE:
+                found.append((x, y, w, h))
+        return found
+
+
+def tiles(height: int, width: int) -> list[tuple[int, int, int, int]]:
+    """Half-width, third-height tiles overlapping by half: a card held up fills most of one."""
+    tile_w, tile_h = width // 2, height // 3
+    return [
+        (x, y, tile_w, tile_h)
+        for y in range(0, height - tile_h + 1, tile_h // 2)
+        for x in range(0, width - tile_w + 1, tile_w // 2)
+    ]
+
+
 def is_sensitive_document(items: list[TextItemLike]) -> bool:
     """A bank card or ID: card/ID words, a passport's machine-readable line, or a long number on one line
     (OCR often splits "4111 1111 1111 1111" into four boxes, so the digits of each line are added up)."""
@@ -101,16 +151,21 @@ def is_sensitive_document(items: list[TextItemLike]) -> bool:
 
 
 class SensitiveTextBlurrer:
-    """Reads the text of a frame before it is stored; on a bank card or ID, every line of text is pixelated
-    (names and dates too, not only the number). The ID photo is a face, which FaceBlurrer already hides."""
+    """Before a frame is stored: a bank card or ID read by OCR gets every line of its text pixelated (names and
+    dates too, not only the number); one OCR can't read is found by its look (CardFinder) and pixelated whole.
+    The ID photo is a face, which FaceBlurrer already hides."""
 
-    def __init__(self, text_reader: TextReaderLike) -> None:
+    def __init__(self, text_reader: TextReaderLike, find_cards: Callable[[np.ndarray], list] | None = None) -> None:
         self.text_reader = text_reader
+        self.find_cards = find_cards
 
     def __call__(self, image: np.ndarray) -> tuple[np.ndarray, int]:
-        """The image with the document's text pixelated, and how many text lines were hidden."""
+        """The image with cards and IDs pixelated, and how many areas were hidden."""
         items = self.text_reader.read(image)
-        if not is_sensitive_document(items):
-            return image, 0
-        boxes = [(x1, y1, x2 - x1, y2 - y1) for x1, y1, x2, y2 in (item.box for item in items)]
-        return pixelate(image, boxes), len(boxes)
+        text = [(x1, y1, x2 - x1, y2 - y1) for x1, y1, x2, y2 in (item.box for item in items)] if is_sensitive_document(items) else []
+        cards = self.find_cards(image) if self.find_cards else []
+        if text:
+            image = pixelate(image, text)
+        if cards:
+            image = pixelate(image, cards, margin=0)
+        return image, len(text) + len(cards)
