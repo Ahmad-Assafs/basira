@@ -41,9 +41,13 @@ class Item:
 class FakeReader:
     def __init__(self, items):
         self.items = items
+        self.remembered = None
 
     def read(self, image):
         return self.items
+
+    def remember(self, image, items):
+        self.remembered = (image, items)
 
 
 def test_a_card_number_split_into_groups_is_sensitive():
@@ -82,8 +86,8 @@ class FakeClip:
     def embed_text(self, text):
         return np.array([1.0, 0.0]) if any(p in text for p in CARD_PROMPTS) else np.array([0.0, 1.0])
 
-    def embed_image(self, image):
-        return np.array([1.0, 0.0]) if (image == 255).mean() > 0.5 else np.array([0.0, 1.0])
+    def embed_images(self, images):
+        return np.array([[1.0, 0.0] if (image == 255).mean() > 0.5 else [0.0, 1.0] for image in images])
 
 
 def test_a_card_ocr_cannot_read_is_found_by_its_look_and_pixelated():
@@ -110,3 +114,30 @@ def test_a_frame_without_a_card_is_left_alone():
     image = np.zeros((100, 100, 3), np.uint8)
     out, hidden = SensitiveTextBlurrer(FakeReader([Item("EXIT", (10, 10, 50, 30))]))(image)
     assert hidden == 0 and out is image
+
+
+def test_text_read_before_storing_is_handed_on_without_what_was_hidden():
+    image = np.random.default_rng(4).integers(0, 200, (600, 400, 3), dtype=np.uint8)
+    image[220:400, 0:200] = 255  # A card in the tile x 0-200, y 200-400
+    on_card, sign = Item("4111", (20, 300, 80, 320)), Item("EXIT", (250, 20, 350, 60))
+    reader = FakeReader([on_card, sign])
+    found = []
+    out, _ = SensitiveTextBlurrer(reader, CardFinder(lambda: FakeClip()), on_found=lambda: found.append(1))(image)
+
+    assert reader.remembered[0] is out and reader.remembered[1] == [sign]  # The analyzer reuses it, minus the card
+    assert found == [1]  # The user is told
+
+
+def test_nothing_found_tells_no_one():
+    found = []
+    SensitiveTextBlurrer(FakeReader([Item("EXIT", (0, 0, 50, 20))]), on_found=lambda: found.append(1))(np.zeros((90, 90, 3), np.uint8))
+    assert found == []
+
+
+def test_the_ocr_reader_reuses_text_remembered_for_the_same_image():
+    from app.vision.ocr import TextReader
+
+    reader = TextReader()  # Not loaded: a real read would load EasyOCR
+    image = np.zeros((10, 10, 3), np.uint8)
+    reader.remember(image, ["text"])
+    assert reader.read(image) == ["text"]

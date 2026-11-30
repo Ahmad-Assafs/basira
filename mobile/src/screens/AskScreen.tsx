@@ -69,7 +69,8 @@ export function AskScreen({ settings, onOpenSettings }: { settings: Settings; on
           const text = latest.text[languageRef.current];
           setMessage(text);
           speak(text, languageRef.current, voiceRef.current);
-          if (await canVibrate) Vibration.vibrate(BUZZ[latest.position] ?? BUZZ.center);
+          // The card notice is not an obstacle: no buzz, whose patterns mean "something is in your way"
+          if (latest.label !== 'card' && (await canVibrate)) Vibration.vibrate(BUZZ[latest.position] ?? BUZZ.center);
         }
       } catch {
         // Server unreachable: the status pill already says so

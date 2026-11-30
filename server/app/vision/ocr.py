@@ -65,6 +65,7 @@ class TextReader:
         self._readers = []
         # One reading at a time: the frame thread checks for cards and IDs while the analyzer reads signs
         self._lock = threading.RLock()
+        self._remembered: tuple[np.ndarray, list[TextItem]] | None = None
 
     def load(self) -> None:
         with self._lock:
@@ -91,7 +92,14 @@ class TextReader:
 
     def read(self, image: np.ndarray) -> list[TextItem]:
         with self._lock:
+            if self._remembered and self._remembered[0] is image:  # Already read before it was stored
+                return self._remembered[1]
             return self._read(image)
+
+    def remember(self, image: np.ndarray, items: list[TextItem]) -> None:
+        """The text of this exact image (the same object, as stored), so reading it again costs nothing."""
+        with self._lock:
+            self._remembered = (image, items)
 
     def _read(self, image: np.ndarray) -> list[TextItem]:
         self._load()

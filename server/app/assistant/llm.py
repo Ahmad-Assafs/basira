@@ -61,6 +61,7 @@ Answer the question from these frames only:
 - Say where things are using left, center, right, near and far.
 - Never tell the user that something or some action is safe, and never encourage risky actions such as crossing a road. Describe what you see and remind them to be careful.
 - Never identify a person or guess who they are. You may say a person is there.
+- Pixelated (blocky) areas are faces, bank cards or IDs hidden for privacy. If one matters to the question, say a face, card or ID is there and was hidden for privacy; never guess what it shows.
 - If the frames do not clearly show the answer, say you are not sure, then say what you do see. Set confidence to low.
 - Mention when the relevant frame is old (more than a minute)."""
 
