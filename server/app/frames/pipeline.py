@@ -65,6 +65,7 @@ class FrameProcessor:
         on_kept: Callable[[KeptFrame], None] | None = None,
         clock: Callable[[], float] = time.time,
         blur_faces: Callable[[np.ndarray], tuple[np.ndarray, int]] | None = None,
+        blur_sensitive: Callable[[np.ndarray], tuple[np.ndarray, int]] | None = None,
     ) -> None:
         self._reader = reader
         self._clock = clock
@@ -73,6 +74,8 @@ class FrameProcessor:
         self._on_kept = on_kept
         self._blur_faces = blur_faces
         self._faces_blurred = 0
+        self._blur_sensitive = blur_sensitive
+        self._sensitive_blurred = 0
         self._selector = selector or FrameSelector()
         self._enhance_config = enhance_config or EnhanceConfig()
         self.sample_fps = sample_fps
@@ -106,6 +109,7 @@ class FrameProcessor:
                 "kept": kept,
                 "enhanced": self._enhanced,
                 "faces_blurred": self._faces_blurred if self._blur_faces else None,
+                "sensitive_blurred": self._sensitive_blurred if self._blur_sensitive else None,  # Text lines on cards/IDs
                 "outcomes": dict(self._outcomes),
                 "avg_processing_ms": round(self._total_ms / evaluated, 1) if evaluated else None,
                 "stored": self.store.count(),
@@ -137,12 +141,15 @@ class FrameProcessor:
         decision, image, metrics, steps = process_frame(frame.image, frame.timestamp, self._selector, self._enhance_config)
         elapsed_ms = (time.perf_counter() - started) * 1000
 
-        keep, faces = decision.keep, 0
-        if keep and self._blur_faces:
+        keep, faces, sensitive = decision.keep, 0, 0
+        if keep:
             try:
-                image, faces = self._blur_faces(image)
-            except Exception:  # Not stored rather than stored with faces showing
-                log.exception("Face blurring failed; the frame was not stored")
+                if self._blur_faces:
+                    image, faces = self._blur_faces(image)
+                if self._blur_sensitive:
+                    image, sensitive = self._blur_sensitive(image)
+            except Exception:  # Not stored rather than stored with a face or a card number showing
+                log.exception("Privacy blurring failed; the frame was not stored")
                 keep = False
         kept = self.store.add(frame.timestamp, image, metrics, decision.reason, steps) if keep else None
         with self._lock:
@@ -153,6 +160,7 @@ class FrameProcessor:
                 self._enhanced += 1
             if kept:
                 self._faces_blurred += faces
+                self._sensitive_blurred += sensitive
         if kept and self._on_kept:
             self._on_kept(kept)
         return kept

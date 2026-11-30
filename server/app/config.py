@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     # Pixelate every face before a frame is stored (privacy: no identifiable faces are kept)
     blur_faces: bool = True
+    # Pixelate the text of bank cards and IDs before a frame is stored (needs OCR: VISION_ENABLED)
+    blur_sensitive: bool = True
     # Camera field of view along the long side of the frame, for obstacle distances (typical phone: ~66)
     camera_fov_degrees: float = 66.0
 

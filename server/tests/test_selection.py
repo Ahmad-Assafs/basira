@@ -109,6 +109,23 @@ def test_processor_stores_the_face_blurred_image_and_counts_faces():
     assert processor.stats()["faces_blurred"] == 2
 
 
+def test_processor_hides_cards_after_faces_before_storing():
+    store = MemoryFrameStore(5)
+    reader = FakeReader()
+    calls = []
+    processor = FrameProcessor(
+        reader, store,
+        blur_faces=lambda image: (calls.append("faces") or image, 0),
+        blur_sensitive=lambda image: (calls.append("card") or image * 0, 3),
+    )
+    reader.frame = Frame(scene(1), 0.0, 0)
+
+    kept = processor.step()
+
+    assert calls == ["faces", "card"] and not store.image(kept.id).any()
+    assert processor.stats()["sensitive_blurred"] == 3
+
+
 def test_processor_does_not_store_a_frame_it_could_not_blur():
     def broken(image):
         raise RuntimeError("no model")

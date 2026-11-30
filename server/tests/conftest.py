@@ -6,5 +6,6 @@ import os
 os.environ.setdefault("VISION_ENABLED", "false")
 os.environ.setdefault("ASSISTANT_ENABLED", "false")
 os.environ.setdefault("BLUR_FACES", "false")  # The face model is tested in test_privacy.py
+os.environ.setdefault("BLUR_SENSITIVE", "false")  # Needs OCR; tested in test_privacy.py with a fake reader
 os.environ["DATABASE_URL"] = ""
 os.environ.setdefault("SERVER_VOICE", "false")  # The voice model is ~400 MB; tests use a fake

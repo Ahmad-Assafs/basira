@@ -2,6 +2,7 @@
 
 import logging
 import re
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -62,8 +63,14 @@ class TextReader:
         self.model_dir = model_dir
         self.min_confidence = min_confidence
         self._readers = []
+        # One reading at a time: the frame thread checks for cards and IDs while the analyzer reads signs
+        self._lock = threading.RLock()
 
     def load(self) -> None:
+        with self._lock:
+            self._load()
+
+    def _load(self) -> None:
         if self._readers:
             return
         import easyocr  # Heavy import (PyTorch), only when OCR is actually used
@@ -83,7 +90,11 @@ class TextReader:
         log.info("OCR ready: models=%s gpu=%s", recognizer_groups(self.languages), self.use_gpu)
 
     def read(self, image: np.ndarray) -> list[TextItem]:
-        self.load()
+        with self._lock:
+            return self._read(image)
+
+    def _read(self, image: np.ndarray) -> list[TextItem]:
+        self._load()
         from easyocr.utils import reformat_input
 
         rgb, gray = reformat_input(image)

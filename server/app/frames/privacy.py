@@ -1,12 +1,14 @@
-"""Privacy: every face is pixelated before a frame is stored, so the database, the dashboard and the
-answer model never get an identifiable face. Basira only detects that a face is there (OpenCV's
-YuNet); it never recognizes whose it is.
+"""Privacy: every face, and the text of any bank card or ID, is pixelated before a frame is stored, so
+the database, the dashboard and the answer model never get an identifiable face or a card number.
+Basira only detects that a face is there (OpenCV's YuNet); it never recognizes whose it is.
 """
 
 import logging
+import re
 import threading
 import urllib.request
 from pathlib import Path
+from typing import Protocol
 
 import cv2
 import numpy as np
@@ -64,3 +66,51 @@ class FaceBlurrer:
         """The image with every face pixelated, and how many faces there were."""
         boxes = self.faces(image)
         return (pixelate(image, boxes), len(boxes)) if boxes else (image, 0)
+
+
+# Words printed on bank cards and identity documents, in English, French and Arabic (OCR text is upper-cased first)
+DOCUMENT_WORDS = re.compile(
+    r"VISA|MASTERCARD|AMERICAN EXPRESS|DEBIT|CREDIT|VALID THRU|EXPIRES|CARDHOLDER|IDENTITY|IDENTIT[EÉ]|"
+    r"IDENTIFICATION|PASSPORT|PASSEPORT|DRIVING LICEN|PERMIS DE CONDUIRE|DATE OF BIRTH|NAISSANCE|NATIONALIT|"
+    r"هوية|بطاقة|جواز|تاريخ الولادة|تاريخ الميلاد|الجنسية|رقم السجل"
+)
+MIN_NUMBER_DIGITS = 9  # Card numbers (16), ID and passport numbers; shorter ones are prices, times, rooms
+
+
+class TextItemLike(Protocol):
+    text: str
+    box: tuple[int, int, int, int]  # x1, y1, x2, y2
+
+
+class TextReaderLike(Protocol):
+    def read(self, image: np.ndarray) -> list: ...
+
+
+def is_sensitive_document(items: list[TextItemLike]) -> bool:
+    """A bank card or ID: card/ID words, a passport's machine-readable line, or a long number on one line
+    (OCR often splits "4111 1111 1111 1111" into four boxes, so the digits of each line are added up)."""
+    for item in items:
+        if "<<" in item.text or DOCUMENT_WORDS.search(item.text.upper()):
+            return True
+        y1, y2 = item.box[1], item.box[3]
+        middle, half_height = (y1 + y2) / 2, (y2 - y1) / 2
+        line = [other for other in items if abs((other.box[1] + other.box[3]) / 2 - middle) <= half_height]
+        if sum(ch.isdigit() for other in line for ch in other.text) >= MIN_NUMBER_DIGITS:
+            return True
+    return False
+
+
+class SensitiveTextBlurrer:
+    """Reads the text of a frame before it is stored; on a bank card or ID, every line of text is pixelated
+    (names and dates too, not only the number). The ID photo is a face, which FaceBlurrer already hides."""
+
+    def __init__(self, text_reader: TextReaderLike) -> None:
+        self.text_reader = text_reader
+
+    def __call__(self, image: np.ndarray) -> tuple[np.ndarray, int]:
+        """The image with the document's text pixelated, and how many text lines were hidden."""
+        items = self.text_reader.read(image)
+        if not is_sensitive_document(items):
+            return image, 0
+        boxes = [(x1, y1, x2 - x1, y2 - y1) for x1, y1, x2, y2 in (item.box for item in items)]
+        return pixelate(image, boxes), len(boxes)
