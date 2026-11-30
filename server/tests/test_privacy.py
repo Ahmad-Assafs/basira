@@ -2,7 +2,15 @@ import numpy as np
 import pytest
 
 from app.config import WEIGHTS_DIR
-from app.frames.privacy import FaceBlurrer, SensitiveTextBlurrer, is_sensitive_document, pixelate
+from app.frames.privacy import (
+    CARD_PROMPTS,
+    CardFinder,
+    FaceBlurrer,
+    SensitiveTextBlurrer,
+    is_sensitive_document,
+    pixelate,
+    tiles,
+)
 
 MODEL = WEIGHTS_DIR / "face_detection_yunet_2023mar.onnx"
 
@@ -66,6 +74,36 @@ def test_on_a_card_every_text_line_is_pixelated_names_too():
     assert hidden == 2
     assert (out[195:225, 40:200] != image[195:225, 40:200]).any()  # The name is changed
     assert (out[:100] == image[:100]).all()  # Above the card is untouched
+
+
+class FakeClip:
+    """Card prompts match tiles whose pixels are 255 (the "card"); everything else matches "a room"."""
+
+    def embed_text(self, text):
+        return np.array([1.0, 0.0]) if any(p in text for p in CARD_PROMPTS) else np.array([0.0, 1.0])
+
+    def embed_image(self, image):
+        return np.array([1.0, 0.0]) if (image == 255).mean() > 0.5 else np.array([0.0, 1.0])
+
+
+def test_a_card_ocr_cannot_read_is_found_by_its_look_and_pixelated():
+    image = np.random.default_rng(3).integers(0, 200, (600, 400, 3), dtype=np.uint8)
+    image[220:400, 0:200] = 255  # The "card" fills 90% of the tile at x 0-200, y 200-400
+    out, hidden = SensitiveTextBlurrer(FakeReader([]), CardFinder(lambda: FakeClip()))(image)
+
+    assert hidden == 1
+    assert (out[200:220, 0:200] != image[200:220, 0:200]).any()  # The tile is pixelated
+    assert (out[:200] == image[:200]).all() and (out[400:] == image[400:]).all()  # The rest is untouched
+
+
+def test_no_card_check_while_clip_is_loading():
+    image = np.full((600, 400, 3), 255, np.uint8)
+    assert CardFinder(lambda: None)(image) == []
+
+
+def test_tiles_overlap_and_cover_the_frame():
+    boxes = tiles(1280, 720)
+    assert len(boxes) == 15 and boxes[0] == (0, 0, 360, 426) and boxes[-1] == (360, 852, 360, 426)
 
 
 def test_a_frame_without_a_card_is_left_alone():

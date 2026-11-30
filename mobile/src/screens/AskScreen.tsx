@@ -18,8 +18,9 @@ const KEEP_AWAKE_TAG = 'basira-camera';
 const WARNING_POLL_MS = 1000;
 
 // The Figma screen "Ask — Mobile", plus the live camera that streams to the laptop
-// Where the obstacle is, felt without listening: one short buzz left, one long ahead, two short right
-const BUZZ: Record<string, number[]> = { left: [0, 150], center: [0, 500], right: [0, 150, 120, 150] };
+// Where the obstacle is, felt without listening: one short buzz left, one long ahead, two short right.
+// 150 ms buzzes were easy to miss while the warning was being spoken
+const BUZZ: Record<string, number[]> = { left: [0, 350], center: [0, 900], right: [0, 350, 200, 350] };
 // Android needs VIBRATE in the manifest (app.json); an APK built before it was added just stays silent
 const canVibrate =
   Platform.OS === 'android'

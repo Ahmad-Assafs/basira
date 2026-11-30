@@ -109,7 +109,7 @@ class FrameProcessor:
                 "kept": kept,
                 "enhanced": self._enhanced,
                 "faces_blurred": self._faces_blurred if self._blur_faces else None,
-                "sensitive_blurred": self._sensitive_blurred if self._blur_sensitive else None,  # Text lines on cards/IDs
+                "sensitive_blurred": self._sensitive_blurred if self._blur_sensitive else None,  # Areas hidden on cards/IDs
                 "outcomes": dict(self._outcomes),
                 "avg_processing_ms": round(self._total_ms / evaluated, 1) if evaluated else None,
                 "stored": self.store.count(),

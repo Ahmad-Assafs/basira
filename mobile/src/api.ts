@@ -86,6 +86,7 @@ export type ObstacleWarning = {
   label: string;
   position: 'left' | 'center' | 'right';
   distance_m: number | null;
+  distance_at_most: boolean; // Cut off by the frame (close): the obstacle is nearer than distance_m
   text: Record<'en' | 'fr' | 'ar', string>;
 };
 
